@@ -17,7 +17,8 @@ Go modular monolith, vertical slices ("Clean-lite"). One service, one package pe
 
 ```
 cmd/api/              main: config, pool, logger, app.New, http.Server, graceful shutdown
-db/migrations/        goose .sql files, embedded (embed.go)
+db/                   embed.go: db.Migrations, the embedded goose files
+db/migrations/        goose .sql files, read by db/embed.go
 db/queries/           sqlc .sql files, one per module
 internal/app/         app.New: router, middleware, Huma API, /healthz, /readyz, route groups
 internal/db/          sqlc output

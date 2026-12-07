@@ -40,7 +40,7 @@ erDiagram
         varchar phone
         text gender
         text eng_group
-        varchar invite_code UK
+        char invite_code UK
         uuid invited_by FK
         boolean eng_granted
         registration_round round
@@ -159,7 +159,7 @@ erDiagram
 - **`id`:** UUIDv7, default `uuidv7()`. Exceptions: `site_settings` (always `1`) and `attendance` (no id; PK is `(user_id, kind)`).
 - **`created_at`:** when the row was created. On event tables (`scans`, `redeems`, `redemptions`, `attendance`) that is the moment the event happened.
 - **`created_by`:** the user who caused the row. For example: the staff member who scanned or confirmed a redemption, or the admin who adjusted points. NULL if done by the system or by the user themselves, or if that account was deleted.
-- **`updated_at`:** only on tables that get edited (`users`, `site_settings`).
+- **`updated_at`:** only on tables that get edited (`users`, `site_settings`). The database sets it with a `BEFORE UPDATE` trigger, so the app never writes it.
 - **`points`:** always a points amount. What it means depends on the table (earned per use, cost, or amount charged).
 - **`allow_repeat`:** the same user can do it again, with no limit.
 - **`is_active` / `is_visible`:** soft on/off for admin-managed items. Items that have been used can't be deleted (`restrict`), so switch them off instead.
@@ -195,7 +195,7 @@ Everyone who has signed up, including staff and admins. A row is created only wh
 | `phone` | varchar(10) | Digits only |
 | `gender` | text | `male` / `female` / `lgbtq` / `unspecified`, validated by the backend |
 | `eng_group` | text | Engineering group `A`–`T` (incl. `Dog`), validated by the backend. Only for `eng_student` |
-| `invite_code` | varchar(8) UK | This user's own invite code: 6 chars `0-9A-Z`, upper-case, validated by the backend. Generated without look-alike characters (`0 O 1 I L`) |
+| `invite_code` | char(6) UK | This user's own invite code: 6 chars `0-9A-Z`, upper-case, validated by the backend. Generated without look-alike characters (`0 O 1 I L`) |
 | `invited_by` | uuid FK → users | Whose invite code this user entered on the sign-up form. Only set at sign-up (or by an admin). **on delete: set null** |
 | `eng_granted` | boolean | Admin manually granted ENG reward access |
 | `round` | registration_round | Which registration round they came in through |
@@ -211,7 +211,7 @@ Everyone who has signed up, including staff and admins. A row is created only wh
 - `eng_granted = true`
 
 **Constraints**
-- `email = lower(email)` · `invite_code = upper(invite_code)` · `invited_by <> id` · `year > 0`
+- `email = lower(email)` · `invite_code = upper(invite_code)` · `char_length(invite_code) = 6` · `invited_by <> id` · `year > 0`
 - `eng_group` is set ⇔ `user_type = eng_student`
 - `user_type_other` is set ⇔ `user_type = other`
 - `user_type = eng_student` ⇔ `faculty = '21'`. Written null-safe: `(user_type = 'eng_student') = (faculty IS NOT DISTINCT FROM '21')`
@@ -364,7 +364,7 @@ Food-ticket pickup and event entry. One of each per user, with no points.
 
 ### site_settings
 
-A single row (`CHECK (id = 1)`) holding every admin switch and number.
+A single row (`CHECK (id = 1)`) holding every admin switch and number. The migration seeds this row with the defaults below.
 
 | Field | Default | Meaning |
 |---|---|---|

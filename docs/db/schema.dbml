@@ -58,7 +58,7 @@ Table users {
   phone           varchar(10)        [not null]
   gender          text               [not null]
   eng_group       text
-  invite_code     varchar(8)         [not null, unique]
+  invite_code     char(6)            [not null, unique]
   invited_by      uuid
   eng_granted     boolean            [not null, default: false]
   round           registration_round [not null]

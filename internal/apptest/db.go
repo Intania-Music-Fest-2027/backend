@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"math/rand/v2"
 	"net/url"
 	"os"
@@ -14,7 +15,7 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 
-	"github.com/Intania-Music-Fest-2027/backend/db/migrations"
+	"github.com/Intania-Music-Fest-2027/backend/db"
 )
 
 const envName = "DATABASE_URL"
@@ -60,13 +61,17 @@ func DB(t testing.TB) string {
 }
 
 func migrate(ctx context.Context, dsn string) error {
-	db, err := sql.Open("pgx", dsn)
+	migrations, err := fs.Sub(db.Migrations, "migrations")
 	if err != nil {
 		return err
 	}
-	defer db.Close()
+	conn, err := sql.Open("pgx", dsn)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
 
-	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	p, err := goose.NewProvider(goose.DialectPostgres, conn, migrations)
 	if errors.Is(err, goose.ErrNoMigrations) {
 		return nil
 	}
