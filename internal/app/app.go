@@ -36,10 +36,8 @@ func New(cfg config.Config, deps Deps) http.Handler {
 		apierr.Write(w, http.StatusMethodNotAllowed, "method_not_allowed", "The method is not allowed for this resource.")
 	})
 
-	r.Get("/healthz", healthz)
-	r.Get("/readyz", readyz(deps.Pool))
-
 	api := humachi.New(r, apiConfig(cfg))
+	registerHealth(api, deps.Pool)
 	v1 := huma.NewGroup(api, "/api/v1")
 	admin := huma.NewGroup(api, "/api/v1/admin")
 	registerRoutes(v1, admin, deps)
@@ -59,21 +57,48 @@ func apiConfig(cfg config.Config) huma.Config {
 
 func registerRoutes(v1, admin huma.API, deps Deps) {}
 
-func healthz(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write([]byte(`{"status":"ok"}`))
+type healthOutput struct {
+	Body struct {
+		Status string `json:"status"`
+	}
 }
 
-func readyz(pool *pgxpool.Pool) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+func okOutput() *healthOutput {
+	out := &healthOutput{}
+	out.Body.Status = "ok"
+	return out
+}
+
+func registerHealth(api huma.API, pool *pgxpool.Pool) {
+	huma.Register(api, huma.Operation{
+		OperationID: "healthz",
+		Method:      http.MethodGet,
+		Path:        "/healthz",
+		Summary:     "Check that the server is up",
+		Tags:        []string{"health"},
+	}, func(context.Context, *struct{}) (*healthOutput, error) {
+		return okOutput(), nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "readyz",
+		Method:      http.MethodGet,
+		Path:        "/readyz",
+		Summary:     "Check that the server can reach the database",
+		Tags:        []string{"health"},
+		Errors:      []int{http.StatusServiceUnavailable},
+	}, func(ctx context.Context, _ *struct{}) (*healthOutput, error) {
+		pingCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
-		if err := pool.Ping(ctx); err != nil {
-			slog.WarnContext(r.Context(), "readiness check failed", "error", err)
-			apierr.Write(w, http.StatusServiceUnavailable, "not_ready", "The database is not reachable.")
-			return
+		if err := pool.Ping(pingCtx); err != nil {
+			slog.WarnContext(ctx, "readiness check failed", "error", err)
+			return nil, &apierr.Problem{
+				Title:  http.StatusText(http.StatusServiceUnavailable),
+				Status: http.StatusServiceUnavailable,
+				Detail: "The database is not reachable.",
+				Code:   "not_ready",
+			}
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"status":"ok"}`))
-	}
+		return okOutput(), nil
+	})
 }

@@ -11,7 +11,8 @@ The hard rules in [AGENTS.md](../AGENTS.md) also apply. This file adds the detai
 
 - Every error body is RFC 9457 `application/problem+json` with an extra stable `code` field (see `internal/infra/apierr`).
 - Return errors from handlers with the Huma helpers, for example `huma.Error409Conflict`. `apierr.Install` makes them use the problem type and a `code`.
-- Router 404 and 405, `/readyz` 503 and panics use `apierr.Write`.
+- Router 404 and 405 and panics use `apierr.Write`.
+- `/readyz` is a Huma operation. When the database is down, the handler returns an `&apierr.Problem{...}` with `Code: "not_ready"` as its error, so Huma writes it as `application/problem+json` with status 503.
 
 ## Database
 
