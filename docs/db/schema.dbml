@@ -1,0 +1,220 @@
+// Intania Music Fest — schema only. What each field means: schema.md
+
+Project intania_music_fest {
+  database_type: 'PostgreSQL'
+}
+
+Enum user_type {
+  eng_student
+  chula_student
+  chula_staff
+  chula_alumni
+  other
+}
+
+Enum registration_round {
+  eng
+  chula
+  external
+}
+
+Enum role {
+  user
+  staff
+  admin
+}
+
+Enum point_source {
+  inviter
+  invitee
+  redeem
+  scan
+  redemption
+  admin
+}
+
+Enum reward_category {
+  eng_exclusive
+  general
+}
+
+Enum attendance_kind {
+  food_ticket
+  event_entry
+}
+
+
+Table users {
+  id              uuid               [pk, default: `uuidv7()`]
+  email           varchar(255)       [not null, unique]
+  student_id      char(10)           [unique]
+  year            smallint
+  faculty         char(2)
+  user_type       user_type          [not null]
+  user_type_other varchar(100)
+  first_name      varchar(100)       [not null]
+  last_name       varchar(100)       [not null]
+  nickname        varchar(50)
+  phone           varchar(10)        [not null]
+  gender          text               [not null]
+  eng_group       text
+  invite_code     varchar(8)         [not null, unique]
+  invited_by      uuid
+  eng_granted     boolean            [not null, default: false]
+  round           registration_round [not null]
+  role            role               [not null, default: 'user']
+  created_at      timestamptz        [not null, default: `now()`]
+  updated_at      timestamptz        [not null, default: `now()`]
+
+  Indexes {
+    invited_by
+    created_at
+    eng_group
+  }
+}
+
+Table point_transactions {
+  id          uuid         [pk, default: `uuidv7()`]
+  user_id     uuid         [not null]
+  amount      integer      [not null]
+  source      point_source [not null]
+  ref_id      uuid
+  reason      text
+  created_by  uuid
+  created_at  timestamptz  [not null, default: `now()`]
+
+  Indexes {
+    (user_id, created_at)
+    (source, ref_id)
+  }
+}
+
+Table codes {
+  id           uuid        [pk, default: `uuidv7()`]
+  code         varchar(32) [not null, unique]
+  name         varchar(100)
+  points       integer     [not null]
+  max_users    integer
+  allow_repeat boolean     [not null, default: false]
+  is_active    boolean     [not null, default: true]
+  created_at   timestamptz [not null, default: `now()`]
+}
+
+Table redeems {
+  id         uuid        [pk, default: `uuidv7()`]
+  code_id    uuid        [not null]
+  user_id    uuid        [not null]
+  created_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (code_id, user_id)
+  }
+}
+
+Table activities {
+  id           uuid         [pk, default: `uuidv7()`]
+  name         varchar(150) [not null]
+  description  text
+  points       integer      [not null]
+  allow_repeat boolean      [not null, default: false]
+  sort_order   integer      [not null, default: 0]
+  is_active    boolean      [not null, default: true]
+  created_at   timestamptz  [not null, default: `now()`]
+}
+
+Table scans {
+  id              uuid        [pk, default: `uuidv7()`]
+  activity_id     uuid        [not null]
+  user_id         uuid        [not null]
+  created_by      uuid
+  idempotency_key uuid        [not null, unique]
+  created_at      timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (activity_id, user_id)
+    (activity_id, created_at)
+  }
+}
+
+Table rewards {
+  id           uuid            [pk, default: `uuidv7()`]
+  name         varchar(150)    [not null]
+  description  text
+  image_url    text
+  category     reward_category [not null]
+  points       integer         [not null]
+  stock        integer
+  sort_order   integer         [not null, default: 0]
+  allow_repeat boolean         [not null, default: false]
+  is_visible   boolean         [not null, default: true]
+  created_at   timestamptz     [not null, default: `now()`]
+}
+
+Table redemptions {
+  id              uuid        [pk, default: `uuidv7()`]
+  user_id         uuid
+  reward_id       uuid        [not null]
+  points          integer     [not null]
+  created_by      uuid
+  idempotency_key uuid        [not null, unique]
+  created_at      timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (user_id, created_at)
+    reward_id
+  }
+}
+
+Table attendance {
+  user_id    uuid            [not null]
+  kind       attendance_kind [not null]
+  created_by uuid
+  created_at timestamptz     [not null, default: `now()`]
+
+  Indexes {
+    (user_id, kind) [pk]
+    (kind, created_at)
+  }
+}
+
+Table site_settings {
+  id                      smallint    [pk, default: 1]
+  round_eng_open          boolean     [not null, default: false]
+  round_chula_open        boolean     [not null, default: false]
+  round_external_open     boolean     [not null, default: false]
+  group_rank_page_open    boolean     [not null, default: false]
+  reward_page_open        boolean     [not null, default: false]
+  map_page_open           boolean     [not null, default: false]
+  eng_inviter_points      integer     [not null, default: 2]
+  eng_invitee_points      integer     [not null, default: 2]
+  other_inviter_points    integer     [not null, default: 1]
+  other_invitee_points    integer     [not null, default: 1]
+  redeem_open             boolean     [not null, default: false]
+  reward_eng_visible      boolean     [not null, default: false]
+  reward_general_visible  boolean     [not null, default: false]
+  redemption_eng_open     boolean     [not null, default: false]
+  redemption_general_open boolean     [not null, default: false]
+  food_ticket_open        boolean     [not null, default: false]
+  event_entry_open        boolean     [not null, default: false]
+  scan_open               boolean     [not null, default: false]
+  registration_target     integer     [not null, default: 12000]
+  updated_at              timestamptz [not null, default: `now()`]
+}
+
+Ref: users.invited_by > users.id [delete: set null]
+
+Ref: point_transactions.user_id > users.id [delete: cascade]
+Ref: point_transactions.created_by > users.id [delete: set null]
+Ref: redeems.code_id > codes.id [delete: restrict]
+Ref: redeems.user_id > users.id [delete: cascade]
+
+Ref: scans.activity_id > activities.id [delete: restrict]
+Ref: scans.user_id > users.id [delete: cascade]
+Ref: scans.created_by > users.id [delete: set null]
+
+Ref: redemptions.reward_id > rewards.id [delete: restrict]
+Ref: redemptions.user_id > users.id [delete: set null]
+Ref: redemptions.created_by > users.id [delete: set null]
+
+Ref: attendance.user_id > users.id [delete: cascade]
+Ref: attendance.created_by > users.id [delete: set null]

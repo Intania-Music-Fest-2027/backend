@@ -1,0 +1,391 @@
+# Intania Music Fest — Schema reference
+
+What every table and field means. Schema source: [schema.dbml](schema.dbml) · Why things are the way they are: [decisions.md](decisions.md)
+
+PostgreSQL 18.
+
+## ER diagram
+
+```mermaid
+erDiagram
+    users ||--o{ users : "invited_by"
+    users ||--o{ point_transactions : "user_id"
+    users |o--o{ point_transactions : "created_by"
+
+    codes ||--o{ redeems : "code_id"
+    users ||--o{ redeems : "user_id"
+
+    activities ||--o{ scans : "activity_id"
+    users ||--o{ scans : "user_id"
+    users |o--o{ scans : "created_by"
+
+    rewards ||--o{ redemptions : "reward_id"
+    users |o--o{ redemptions : "user_id"
+    users |o--o{ redemptions : "created_by"
+
+    users ||--o{ attendance : "user_id"
+    users |o--o{ attendance : "created_by"
+
+    users {
+        uuid id PK
+        varchar email UK
+        char student_id UK
+        smallint year
+        char faculty
+        user_type user_type
+        varchar user_type_other
+        varchar first_name
+        varchar last_name
+        varchar nickname
+        varchar phone
+        text gender
+        text eng_group
+        varchar invite_code UK
+        uuid invited_by FK
+        boolean eng_granted
+        registration_round round
+        role role
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    point_transactions {
+        uuid id PK
+        uuid user_id FK
+        int amount
+        point_source source
+        uuid ref_id
+        text reason
+        uuid created_by FK
+        timestamptz created_at
+    }
+
+    codes {
+        uuid id PK
+        varchar code UK
+        varchar name
+        int points
+        int max_users
+        boolean allow_repeat
+        boolean is_active
+        timestamptz created_at
+    }
+
+    redeems {
+        uuid id PK
+        uuid code_id FK
+        uuid user_id FK
+        timestamptz created_at
+    }
+
+    activities {
+        uuid id PK
+        varchar name
+        text description
+        int points
+        boolean allow_repeat
+        int sort_order
+        boolean is_active
+        timestamptz created_at
+    }
+
+    scans {
+        uuid id PK
+        uuid activity_id FK
+        uuid user_id FK
+        uuid created_by FK
+        uuid idempotency_key UK
+        timestamptz created_at
+    }
+
+    rewards {
+        uuid id PK
+        varchar name
+        text description
+        text image_url
+        reward_category category
+        int points
+        int stock
+        int sort_order
+        boolean allow_repeat
+        boolean is_visible
+        timestamptz created_at
+    }
+
+    redemptions {
+        uuid id PK
+        uuid user_id FK
+        uuid reward_id FK
+        int points
+        uuid created_by FK
+        uuid idempotency_key UK
+        timestamptz created_at
+    }
+
+    attendance {
+        uuid user_id PK, FK
+        attendance_kind kind PK
+        uuid created_by FK
+        timestamptz created_at
+    }
+
+    site_settings {
+        smallint id PK
+        boolean round_eng_open
+        boolean round_chula_open
+        boolean round_external_open
+        boolean group_rank_page_open
+        boolean reward_page_open
+        boolean map_page_open
+        int eng_inviter_points
+        int eng_invitee_points
+        int other_inviter_points
+        int other_invitee_points
+        boolean redeem_open
+        boolean reward_eng_visible
+        boolean reward_general_visible
+        boolean redemption_eng_open
+        boolean redemption_general_open
+        boolean food_ticket_open
+        boolean event_entry_open
+        boolean scan_open
+        int registration_target
+        timestamptz updated_at
+    }
+```
+
+## Conventions
+
+- **`id`:** UUIDv7, default `uuidv7()`. Exceptions: `site_settings` (always `1`) and `attendance` (no id; PK is `(user_id, kind)`).
+- **`created_at`:** when the row was created. On event tables (`scans`, `redeems`, `redemptions`, `attendance`) that is the moment the event happened.
+- **`created_by`:** the user who caused the row. For example: the staff member who scanned or confirmed a redemption, or the admin who adjusted points. NULL if done by the system or by the user themselves, or if that account was deleted.
+- **`updated_at`:** only on tables that get edited (`users`, `site_settings`).
+- **`points`:** always a points amount. What it means depends on the table (earned per use, cost, or amount charged).
+- **`allow_repeat`:** the same user can do it again, with no limit.
+- **`is_active` / `is_visible`:** soft on/off for admin-managed items. Items that have been used can't be deleted (`restrict`), so switch them off instead.
+- **Deleting a user is a hard delete.** The `on delete` column in each table below says what happens to that row.
+
+## Enums
+
+| Enum | Values |
+|---|---|
+| `user_type` | `eng_student` Engineering student · `chula_student` other Chula student · `chula_staff` Chula staff · `chula_alumni` Chula alumni · `other` general public |
+| `registration_round` | `eng` Engineering early-bird round · `chula` Chula round · `external` Gmail / outside round |
+| `role` | `user` attendee · `staff` uses every scan page (food ticket, entry, activities, reward redemption) · `admin` all back office, including changing anyone's role |
+| `point_source` | `inviter` · `invitee` · `redeem` · `scan` · `redemption` · `admin` (see [point_transactions](#point_transactions)) |
+| `reward_category` | `eng_exclusive` Engineering-only · `general` everyone |
+| `attendance_kind` | `food_ticket` food ticket pickup · `event_entry` event entry |
+
+## Tables
+
+### users
+
+Everyone who has signed up, including staff and admins. A row is created only when the sign-up form is submitted, so a row means the user signed up and gave PDPA consent at `created_at`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | uuid PK | |
+| `email` | varchar UK | Login identity, lower-case. `@student.chula.ac.th` / `@chula.ac.th` = Chula login, anything else = Gmail |
+| `student_id` | char(10) UK | Chula student ID from the email. NULL for non-students |
+| `year` | smallint | Class year (ชั้นปี) 1, 2, 3 … from the first 2 digits of `student_id`. NULL for non-students |
+| `faculty` | char(2) | Faculty code, the last 2 digits of `student_id` (`21` = Engineering). Names are mapped in code. NULL for non-students |
+| `user_type` | user_type | Who this person is |
+| `user_type_other` | varchar | Free text, only when `user_type = other` |
+| `first_name`, `last_name`, `nickname` | varchar | `nickname` is optional |
+| `phone` | varchar(10) | Digits only |
+| `gender` | text | `male` / `female` / `lgbtq` / `unspecified`, validated by the backend |
+| `eng_group` | text | Engineering group `A`–`T` (incl. `Dog`), validated by the backend. Only for `eng_student` |
+| `invite_code` | varchar(8) UK | This user's own invite code: 6 chars `0-9A-Z`, upper-case, validated by the backend. Generated without look-alike characters (`0 O 1 I L`) |
+| `invited_by` | uuid FK → users | Whose invite code this user entered on the sign-up form. Only set at sign-up (or by an admin). **on delete: set null** |
+| `eng_granted` | boolean | Admin manually granted ENG reward access |
+| `round` | registration_round | Which registration round they came in through |
+| `role` | role | Back-office permission level, default `user` |
+| `created_at` | timestamptz | Signed up at |
+| `updated_at` | timestamptz | Last profile edit |
+
+**Invite codes** are always on (no switch). A user enters at most one invite code, only on the sign-up form. One person's code can be used by any number of people, and both sides get points (`eng_*_points` if the inviter is an `eng_student`, otherwise `other_*_points`). Admin codes (`codes`) are separate and can be limited with `max_users`.
+
+**ENG reward access** isn't a column. A user has it if any of these is true:
+- `user_type = eng_student`
+- their `invited_by` user is an `eng_student`
+- `eng_granted = true`
+
+**Constraints**
+- `email = lower(email)` · `invite_code = upper(invite_code)` · `invited_by <> id` · `year > 0`
+- `eng_group` is set ⇔ `user_type = eng_student`
+- `user_type_other` is set ⇔ `user_type = other`
+- `user_type = eng_student` ⇔ `faculty = '21'`. Written null-safe: `(user_type = 'eng_student') = (faculty IS NOT DISTINCT FROM '21')`
+- `student_id` is set ⇔ `user_type IN (eng_student, chula_student)`
+- `round = external` → `user_type IN (chula_staff, chula_alumni, other)`
+- `user_type IN (chula_alumni, other)` → `round = external`
+- `round = eng` → `user_type = eng_student`
+
+**Indexes:** `invited_by` · `created_at` · `eng_group`
+
+### point_transactions
+
+The points ledger. One row per point change; a user's balance is `SUM(amount)`. Rows are never updated or deleted.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | uuid PK | |
+| `user_id` | uuid FK → users | Whose balance changes. **on delete: cascade** |
+| `amount` | integer | Signed; never 0. The amount at the time, not recalculated later |
+| `source` | point_source | Where the points came from (below) |
+| `ref_id` | uuid | The row that caused it; which table depends on `source`. No FK, so it may point to a deleted user |
+| `reason` | text | Why an admin adjusted points. Required when `source = admin` |
+| `created_by` | uuid FK → users | Who did it (staff / admin). **on delete: set null** |
+| `created_at` | timestamptz | |
+
+| `source` | `amount` | `ref_id` points to |
+|---|---|---|
+| `inviter` | + | the invitee (users.id) |
+| `invitee` | + | the inviter (users.id) |
+| `redeem` | + | `redeems.id` |
+| `scan` | + | `scans.id` |
+| `redemption` | − | `redemptions.id` |
+| `admin` | ± | NULL |
+
+**Constraints:** `amount <> 0` · `source <> 'admin' OR reason IS NOT NULL`
+**Indexes:** `(user_id, created_at)` · `(source, ref_id)`
+
+### codes
+
+Codes an admin creates for users to type in for points after sign-up ("Redeem Code"). Separate from invite codes, which are only entered on the sign-up form.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | uuid PK | |
+| `code` | varchar(32) UK | The code users type: 4–32 chars `0-9A-Z`, upper-case, validated by the backend (e.g. `IMF888`) |
+| `name` | varchar | Admin label, optional |
+| `points` | integer | Points given per use |
+| `max_users` | integer | How many different users can use it. NULL = unlimited |
+| `allow_repeat` | boolean | The same user can use it again |
+| `is_active` | boolean | Switch off instead of deleting |
+| `created_at` | timestamptz | |
+
+**Constraints:** `code = upper(code)` · `points > 0` · `max_users > 0`
+
+### redeems
+
+One row each time a user uses a code.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | uuid PK | |
+| `code_id` | uuid FK → codes | **on delete: restrict** |
+| `user_id` | uuid FK → users | **on delete: cascade** |
+| `created_at` | timestamptz | Used at |
+
+No unique key on `(code_id, user_id)`, because `allow_repeat` codes can be used many times.
+**Indexes:** `(code_id, user_id)`
+
+### activities
+
+In-event activities where staff scan attendees for points.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | uuid PK | |
+| `name` | varchar | Activity / booth name |
+| `description` | text | Optional |
+| `points` | integer | Points per scan |
+| `allow_repeat` | boolean | The same attendee can be scanned again |
+| `sort_order` | integer | Display order, lower first |
+| `is_active` | boolean | Switch off instead of deleting |
+| `created_at` | timestamptz | |
+
+**Constraints:** `points > 0`
+
+### scans
+
+One row each time staff scan an attendee at an activity.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | uuid PK | |
+| `activity_id` | uuid FK → activities | **on delete: restrict** |
+| `user_id` | uuid FK → users | The attendee. **on delete: cascade** |
+| `created_by` | uuid FK → users | The staff member who scanned. **on delete: set null** |
+| `idempotency_key` | uuid UK | Generated by the staff app per confirm press, so a retried request can't award points twice |
+| `created_at` | timestamptz | Scanned at |
+
+**Indexes:** `(activity_id, user_id)` · `(activity_id, created_at)`
+
+### rewards
+
+Rewards users can spend points on.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | uuid PK | |
+| `name` | varchar | |
+| `description` | text | Optional |
+| `image_url` | text | |
+| `category` | reward_category | `eng_exclusive` or `general` |
+| `points` | integer | Points it costs |
+| `stock` | integer | Total available. NULL = unlimited. Remaining = `stock − COUNT(redemptions)` |
+| `sort_order` | integer | Display order, lower first |
+| `allow_repeat` | boolean | The same user can redeem it again |
+| `is_visible` | boolean | Per-item show/hide; category-wide switches are in `site_settings` |
+| `created_at` | timestamptz | |
+
+**Constraints:** `points >= 0` · `stock >= 0`
+
+### redemptions
+
+One row each time a user redeems a reward, written when a staff member confirms it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | uuid PK | |
+| `user_id` | uuid FK → users | Who redeemed. **on delete: set null** (row kept so stock stays correct) |
+| `reward_id` | uuid FK → rewards | **on delete: restrict** |
+| `points` | integer | Points charged, at the price of that moment |
+| `created_by` | uuid FK → users | The staff member who confirmed. **on delete: set null** |
+| `idempotency_key` | uuid UK | Carried in the redemption QR, so the same QR can't be redeemed twice |
+| `created_at` | timestamptz | Redeemed at |
+
+**Indexes:** `(user_id, created_at)` · `reward_id`
+
+### attendance
+
+Food-ticket pickup and event entry. One of each per user, with no points.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `user_id` | uuid FK → users | PK part. **on delete: cascade** |
+| `kind` | attendance_kind | PK part. `food_ticket` or `event_entry` |
+| `created_by` | uuid FK → users | The staff member who scanned. **on delete: set null** |
+| `created_at` | timestamptz | Scanned at |
+
+**PK** `(user_id, kind)` blocks a second scan of the same kind.
+**Indexes:** `(kind, created_at)`
+
+### site_settings
+
+A single row (`CHECK (id = 1)`) holding every admin switch and number.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `id` | 1 | Always 1 |
+| `round_eng_open` | false | Engineering early-bird registration (`round = eng`) |
+| `round_chula_open` | false | Chula registration (`round = chula`) |
+| `round_external_open` | false | Gmail / outside registration (`round = external`). Only works while `round_chula_open` is on |
+| `group_rank_page_open` | false | Group Rank page visible |
+| `reward_page_open` | false | Reward page visible |
+| `map_page_open` | false | Map page visible |
+| `eng_inviter_points` | 2 | Points to the inviter when the inviter is an `eng_student` |
+| `eng_invitee_points` | 2 | Points to the invitee when the inviter is an `eng_student` |
+| `other_inviter_points` | 1 | Points to the inviter otherwise |
+| `other_invitee_points` | 1 | Points to the invitee otherwise |
+| `redeem_open` | false | Users can type admin codes (after sign-up) |
+| `reward_eng_visible` | false | `eng_exclusive` rewards visible |
+| `reward_general_visible` | false | `general` rewards visible |
+| `redemption_eng_open` | false | `eng_exclusive` rewards can be redeemed |
+| `redemption_general_open` | false | `general` rewards can be redeemed |
+| `food_ticket_open` | false | Staff can scan food-ticket pickup |
+| `event_entry_open` | false | Staff can scan event entry |
+| `scan_open` | false | Staff can scan at activities |
+| `registration_target` | 12000 | Sign-up target shown on the dashboard |
+| `updated_at` | now() | Last change |

@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+/bin
+/tmp
+coverage.out
+*.test
+.idea/
+.vscode/
+.DS_Store
+.claude/settings.local.json
+.gitkeep

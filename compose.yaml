@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: imf
+      POSTGRES_PASSWORD: imf
+      POSTGRES_DB: imf
+    ports:
+      - "5432:5432"
+    volumes:
+      # Postgres 18+ keeps data in /var/lib/postgresql/18/docker, so mount the parent.
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U imf -d imf"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  pgdata:

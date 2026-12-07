@@ -1,0 +1,9 @@
+.git
+.github
+.env
+.env.*
+bin
+tmp
+docs
+*.md
+coverage.out
