@@ -94,7 +94,7 @@ cmd/api/             starts the server
 db/migrations/       SQL migrations
 db/queries/          SQL queries
 internal/app/        router and middleware
-internal/infra/      shared code: config, errors, logging
+internal/infra/      shared code: config, apierr, httpx, pgx, logging
 internal/<module>/   one package per feature
 docs/                database design and deploy guide
 ```

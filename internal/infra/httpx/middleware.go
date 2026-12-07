@@ -53,7 +53,7 @@ func Recoverer(log *slog.Logger) func(http.Handler) http.Handler {
 					panic(rec)
 				}
 				log.ErrorContext(r.Context(), "panic", "panic", rec, "stack", string(debug.Stack()))
-				apierr.Write(w, http.StatusInternalServerError, "internal_error", "")
+				apierr.Write(w, apierr.CodeInternalError, "")
 			}()
 			next.ServeHTTP(w, r)
 		})

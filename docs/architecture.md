@@ -35,7 +35,6 @@ Each feature is one package, `internal/<module>/`. Create it only when you build
 |---|---|
 | `routes.go` | Huma operations, input and output structs. Maps `db.*` rows to output structs |
 | `service.go` | Orchestration, transactions, row locks. Calls sqlc directly. No repository interfaces |
-| `errors.go` | Domain errors, for example `ErrInsufficientPoints` |
 | `rules.go` | Only when pure logic has many cases |
 
 ## Rules
@@ -55,7 +54,6 @@ Each feature is one package, `internal/<module>/`. Create it only when you build
 Add these with the first module that needs them:
 
 - a `Clock` interface, with a fake for tests
-- a domain error registry
 - Postgres `23505` (unique violation) mapping
 - a transaction helper
 - a template test database, if tests get slow

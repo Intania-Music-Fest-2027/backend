@@ -110,8 +110,8 @@ func TestReadyz_DatabaseDown(t *testing.T) {
 		t.Errorf("content type %q", ct)
 	}
 	var p struct{ Code string }
-	if err := json.Unmarshal(body, &p); err != nil || p.Code != "not_ready" {
-		t.Errorf("want code not_ready, got %q (err %v)", p.Code, err)
+	if err := json.Unmarshal(body, &p); err != nil || p.Code != "NOT_READY" {
+		t.Errorf("want code NOT_READY, got %q (err %v)", p.Code, err)
 	}
 }
 
@@ -223,8 +223,37 @@ func TestUnknownRoute_IsProblemJSON(t *testing.T) {
 		t.Errorf("content type %q", ct)
 	}
 	var p struct{ Code string }
-	if err := json.Unmarshal(body, &p); err != nil || p.Code != "not_found" {
-		t.Errorf("want code not_found, got %q (err %v)", p.Code, err)
+	if err := json.Unmarshal(body, &p); err != nil || p.Code != "NOT_FOUND" {
+		t.Errorf("want code NOT_FOUND, got %q (err %v)", p.Code, err)
+	}
+}
+
+func TestOpenAPI_ProblemCodeEnumListsRegisteredCodes(t *testing.T) {
+	t.Parallel()
+	s := apptest.NewServer(t)
+	status, _, body := get(t, s.Client, s.URL+"/openapi.json")
+	if status != http.StatusOK {
+		t.Fatalf("status %d, body %s", status, body)
+	}
+	var doc struct {
+		Components struct {
+			Schemas map[string]struct {
+				Properties map[string]struct {
+					Enum []string `json:"enum"`
+				} `json:"properties"`
+			} `json:"schemas"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(body, &doc); err != nil {
+		t.Fatalf("decode openapi.json: %v", err)
+	}
+	problem, ok := doc.Components.Schemas["Problem"]
+	if !ok {
+		t.Fatalf("openapi.json has no Problem schema")
+	}
+	enum := problem.Properties["code"].Enum
+	if !contains(enum, "NOT_READY") || !contains(enum, "NOT_FOUND") {
+		t.Errorf("code enum %v, want NOT_READY and NOT_FOUND", enum)
 	}
 }
 

@@ -30,10 +30,10 @@ func New(cfg config.Config, deps Deps) http.Handler {
 	r.Use(httpx.CORS(cfg.CORSOrigins))
 
 	r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
-		apierr.Write(w, http.StatusNotFound, "not_found", "The resource was not found.")
+		apierr.Write(w, apierr.CodeNotFound, "The resource was not found.")
 	})
 	r.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) {
-		apierr.Write(w, http.StatusMethodNotAllowed, "method_not_allowed", "The method is not allowed for this resource.")
+		apierr.Write(w, apierr.CodeMethodNotAllowed, "The method is not allowed for this resource.")
 	})
 
 	api := humachi.New(r, apiConfig(cfg))
@@ -92,12 +92,7 @@ func registerHealth(api huma.API, pool *pgxpool.Pool) {
 		defer cancel()
 		if err := pool.Ping(pingCtx); err != nil {
 			slog.WarnContext(ctx, "readiness check failed", "error", err)
-			return nil, &apierr.Problem{
-				Title:  http.StatusText(http.StatusServiceUnavailable),
-				Status: http.StatusServiceUnavailable,
-				Detail: "The database is not reachable.",
-				Code:   "not_ready",
-			}
+			return nil, apierr.New(apierr.CodeNotReady, "The database is not reachable.")
 		}
 		return okOutput(), nil
 	})
