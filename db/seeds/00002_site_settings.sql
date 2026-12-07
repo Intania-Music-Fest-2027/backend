@@ -1,0 +1,16 @@
+-- +goose Up
+UPDATE site_settings SET
+    round_eng_open = true,
+    round_chula_open = true,
+    round_external_open = true,
+    group_rank_page_open = true,
+    reward_page_open = true,
+    map_page_open = true,
+    redeem_open = true,
+    reward_eng_visible = true,
+    reward_general_visible = true,
+    redemption_eng_open = true,
+    redemption_general_open = true,
+    food_ticket_open = true,
+    event_entry_open = true,
+    scan_open = true;

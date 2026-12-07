@@ -7,8 +7,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Intania-Music-Fest-2027/backend/internal/db"
+	"github.com/Intania-Music-Fest-2027/backend/internal/feature/settings"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/apierr"
-	"github.com/Intania-Music-Fest-2027/backend/internal/settings"
 )
 
 type Service struct {

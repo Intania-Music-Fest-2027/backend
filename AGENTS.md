@@ -38,6 +38,7 @@ When you finish, list the docs you changed, or write "no docs affected". If a do
 | `make test` | Start the database, then `go test ./...` |
 | `make migration name=xxx` | Create `db/migrations/NNNNN_xxx.sql` |
 | `make migrate` / `make migrate-down` / `make migrate-status` | goose up / down / status |
+| `make seed` | Reset the local DB and load dev seed data (localhost only) |
 | `make sqlc` | Generate `internal/db` |
 | `make build` | Build `bin/api` |
 

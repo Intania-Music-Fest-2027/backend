@@ -37,7 +37,15 @@ One Go service with one PostgreSQL 18 database. In production it runs on Cloud R
 
    Until the first migration exists, this stops with `no migration files found`. That is expected.
 
-4. Start the API with live reload (air rebuilds and restarts it when a `.go` or `.sql` file changes):
+4. Optional: reset the local data and load the dev seed. This deletes all rows in the local database first, every time:
+
+   ```bash
+   make seed
+   ```
+
+   It refuses to run unless `DATABASE_URL` points at `localhost`, `127.0.0.1` or `::1`.
+
+5. Start the API with live reload (air rebuilds and restarts it when a `.go` or `.sql` file changes):
 
    ```bash
    make dev
@@ -45,7 +53,7 @@ One Go service with one PostgreSQL 18 database. In production it runs on Cloud R
 
    The API runs at `http://localhost:8080`. API docs: http://localhost:8080/docs
 
-5. Check that it works:
+6. Check that it works:
 
    ```bash
    curl http://localhost:8080/healthz   # server is up
@@ -69,6 +77,7 @@ Each test gets its own new database and calls the API over real HTTP.
 | `make test` | Run all tests |
 | `make migration name=create_users` | Create a new migration file |
 | `make migrate` / `make migrate-down` | Apply new migrations / undo the last one |
+| `make seed` | Reset the local DB and load dev seed data (localhost only) |
 | `make sqlc` | Generate Go code from the SQL in `db/queries/` |
 
 ## Environment variables
@@ -90,11 +99,11 @@ See `.env.example`. Keep it up to date when you add a variable.
 ## Layout
 
 ```
-cmd/api/             starts the server
-db/migrations/       SQL migrations
-db/queries/          SQL queries
-internal/app/        router and middleware
-internal/infra/      shared code: config, apierr, httpx, pgx, logging
-internal/<module>/   one package per feature
-docs/                database design and deploy guide
+cmd/api/                    starts the server
+db/migrations/              SQL migrations
+db/queries/                 SQL queries
+internal/app/               router and middleware
+internal/infra/             shared code: config, apierr, httpx, pgx, logging
+internal/feature/<module>/  one package per feature
+docs/                       database design and deploy guide
 ```

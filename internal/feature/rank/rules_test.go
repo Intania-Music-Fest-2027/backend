@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/Intania-Music-Fest-2027/backend/internal/rank"
+	"github.com/Intania-Music-Fest-2027/backend/internal/feature/rank"
 )
 
 func row(pos int, group string, members int) rank.Row {

@@ -29,6 +29,7 @@ The hard rules in [AGENTS.md](../AGENTS.md) also apply. This file adds the detai
 ## Database
 
 - Create migrations with `make migration name=xxx` (sequential numbers). How they run: [deploy.md](deploy.md).
+- Seeds in `db/seeds/` are for local dev only. `make seed` runs them with goose `-no-versioning`, so they are not recorded in `goose_db_version`. Every run resets the data first.
 - Set the pool size in `DATABASE_URL` with `pool_max_conns`.
 - Daily charts group by `Asia/Bangkok`.
 - Table and field meanings: [db/schema.md](db/schema.md).

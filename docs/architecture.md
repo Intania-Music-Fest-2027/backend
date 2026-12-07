@@ -16,20 +16,21 @@ Go modular monolith, vertical slices ("Clean-lite"). One service, one package pe
 ## Layout
 
 ```
-cmd/api/              main: config, pool, logger, app.New, http.Server, graceful shutdown
-db/                   embed.go: db.Migrations, the embedded goose files
-db/migrations/        goose .sql files, read by db/embed.go
-db/queries/           sqlc .sql files, one per module
-internal/app/         app.New: router, middleware, Huma API, /healthz, /readyz, route groups
-internal/db/          sqlc output
-internal/infra/       config, apierr, httpx, pgx, logging
-internal/apptest/     test database and test server
-internal/<module>/    one package per feature, created only when the feature is built
+cmd/api/                    main: config, pool, logger, app.New, http.Server, graceful shutdown
+db/                         embed.go: db.Migrations, the embedded goose files
+db/migrations/              goose .sql files, read by db/embed.go
+db/seeds/                   dev seed .sql files, run by make seed (localhost only, not embedded)
+db/queries/                 sqlc .sql files, one per module
+internal/app/               app.New: router, middleware, Huma API, /healthz, /readyz, route groups
+internal/db/                sqlc output
+internal/infra/             config, apierr, httpx, pgx, logging
+internal/apptest/           test database and test server
+internal/feature/<module>/  one package per feature, created only when the feature is built
 ```
 
 ## A feature package
 
-Each feature is one package, `internal/<module>/`. Create it only when you build the feature.
+Each feature is one package, `internal/feature/<module>/`. Create it only when you build the feature.
 
 | File | What goes in it |
 |---|---|
