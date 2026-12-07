@@ -1,7 +1,7 @@
 -include .env
 export
 
-TEST_DATABASE_URL ?= postgres://imf:imf@localhost:5432/postgres?sslmode=disable
+DATABASE_URL ?= postgres://imf:imf@localhost:5432/imf?sslmode=disable
 
 GOOSE = GOOSE_DRIVER=postgres GOOSE_DBSTRING="$(DATABASE_URL)" GOOSE_MIGRATION_DIR=db/migrations go run github.com/pressly/goose/v3/cmd/goose@v3.30.2 -env=none
 
@@ -38,7 +38,7 @@ dev:
 	go run ./cmd/api
 
 test: db-up
-	TEST_DATABASE_URL="$(TEST_DATABASE_URL)" go test ./...
+	go test ./...
 
 build:
 	go build -o bin/api ./cmd/api

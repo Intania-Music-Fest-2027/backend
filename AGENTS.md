@@ -90,8 +90,8 @@ Rules:
 ## Tests
 
 - Every endpoint flow needs an integration test: happy path, auth and role denial, domain error codes, and races where they matter.
-- Integration tests are black-box (`package xxx_test`) and use real HTTP through `testkit.NewServer(t)`. It creates a fresh database on the `TEST_DATABASE_URL` server for each test, runs all migrations on it, and drops it at the end.
-- `TEST_DATABASE_URL` is required. A test fails (it does not skip) when it is missing. `make test` sets it.
+- Integration tests are black-box (`package xxx_test`) and use real HTTP through `testkit.NewServer(t)`. It creates a fresh database on the `DATABASE_URL` server for each test, runs all migrations on it, and drops it at the end.
+- `DATABASE_URL` is required. A test fails (it does not skip) when it is missing, or when its host is not `localhost`, `127.0.0.1` or `::1`.
 - Unit tests are only for `rules.go`, and they cover every case and boundary. If a unit test covers an edge case, do not repeat it in an integration test.
 - Platform packages (config, httpx helpers) have unit tests.
 - Tests may use `t.Parallel()`.

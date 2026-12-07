@@ -17,17 +17,22 @@ import (
 	"github.com/Intania-Music-Fest-2027/backend/db/migrations"
 )
 
-const envName = "TEST_DATABASE_URL"
+const envName = "DATABASE_URL"
 
 func DB(t testing.TB) string {
 	t.Helper()
 	base := os.Getenv(envName)
 	if base == "" {
-		t.Fatalf("%s is not set. Run `make test`, or start the database with `make db-up` and set %s, for example postgres://imf:imf@localhost:5432/postgres?sslmode=disable", envName, envName)
+		t.Fatalf("%s is not set. Run `make test`, or start the database with `make db-up` and set %s, for example postgres://imf:imf@localhost:5432/imf?sslmode=disable", envName, envName)
 	}
 	u, err := url.Parse(base)
 	if err != nil {
 		t.Fatalf("%s is not a valid URL: %v", envName, err)
+	}
+	switch u.Hostname() {
+	case "localhost", "127.0.0.1", "::1":
+	default:
+		t.Fatalf("refusing to run tests on non-local database host %q. Point %s at your local Postgres", u.Hostname(), envName)
 	}
 	ctx := context.Background()
 

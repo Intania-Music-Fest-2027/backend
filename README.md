@@ -39,10 +39,8 @@ The API listens on http://localhost:8080. In dev, the docs are at `/docs` and th
 |---|---|---|---|
 | `APP_ENV` | no | `dev` | `dev` or `prod`. In `prod`, logs are JSON for Cloud Logging and `/docs` and `/openapi.json` are off |
 | `PORT` | no | `8080` | HTTP port |
-| `DATABASE_URL` | yes | | Postgres connection URL. Set the pool size in it with `pool_max_conns`, for example `...?sslmode=disable&pool_max_conns=10` (default is the greater of 4 or the CPU count) |
+| `DATABASE_URL` | yes | | Postgres connection URL. Set the pool size in it with `pool_max_conns`, for example `...?sslmode=disable&pool_max_conns=10` (default is the greater of 4 or the CPU count). Tests use the same server: each test creates its own database there, and tests refuse to run unless the host is local |
 | `CORS_ORIGINS` | no | empty | Comma-separated origins allowed to call the API with cookies. Empty means no CORS |
-| `TEST_DATABASE_URL` | tests only | set by `make test` | A server where the user can run `CREATE DATABASE`. Each test gets its own database |
-
 ## Layout
 
 ```
