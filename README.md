@@ -81,6 +81,7 @@ See `.env.example`. Keep it up to date when you add a variable.
 |---|---|
 | [`AGENTS.md`](AGENTS.md) | Hard rules, and which doc to read and update. Read it before writing code |
 | [`docs/architecture.md`](docs/architecture.md) | Stack, layout, feature packages, module layers |
+| [`docs/new-endpoint.md`](docs/new-endpoint.md) | Step-by-step guide: which files to create for a new endpoint |
 | [`docs/conventions.md`](docs/conventions.md) | Errors, database, config, logging, comments |
 | [`docs/testing.md`](docs/testing.md) | How to write tests |
 | [`docs/db/schema.md`](docs/db/schema.md) | What every table and field means |

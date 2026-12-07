@@ -7,6 +7,7 @@ Backend of Intania Music Fest 2027. Go 1.27, chi + Huma v2, PostgreSQL 18 with p
 | Before you... | Read |
 |---|---|
 | add or change a feature | [docs/architecture.md](docs/architecture.md) |
+| add an endpoint | [docs/new-endpoint.md](docs/new-endpoint.md) |
 | write code (errors, database, config, logging, comments) | [docs/conventions.md](docs/conventions.md) |
 | write tests | [docs/testing.md](docs/testing.md) |
 | touch tables or queries | [docs/db/schema.md](docs/db/schema.md) |
