@@ -35,7 +35,7 @@ sqlc:
 	fi
 
 dev:
-	go run ./cmd/api
+	go run github.com/air-verse/air@v1.67.5
 
 test: db-up
 	go test ./...

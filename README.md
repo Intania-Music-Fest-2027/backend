@@ -37,7 +37,7 @@ One Go service with one PostgreSQL 18 database. In production it runs on Cloud R
 
    Until the first migration exists, this stops with `no migration files found`. That is expected.
 
-4. Start the API:
+4. Start the API with live reload (air rebuilds and restarts it when a `.go` or `.sql` file changes):
 
    ```bash
    make dev
@@ -65,7 +65,7 @@ Each test gets its own new database and calls the API over real HTTP.
 | Command | What it does |
 |---|---|
 | `make db-up` / `make db-down` | Start or stop the local database |
-| `make dev` | Run the API |
+| `make dev` | Run the API with live reload (air) |
 | `make test` | Run all tests |
 | `make migration name=create_users` | Create a new migration file |
 | `make migrate` / `make migrate-down` | Apply new migrations / undo the last one |

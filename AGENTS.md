@@ -33,7 +33,7 @@ When you finish, list the docs you changed, or write "no docs affected". If a do
 | Command | What it does |
 |---|---|
 | `make db-up` / `make db-down` | Start or stop local Postgres |
-| `make dev` | Run the API |
+| `make dev` | Run the API with live reload (air) |
 | `make test` | Start the database, then `go test ./...` |
 | `make migration name=xxx` | Create `db/migrations/NNNNN_xxx.sql` |
 | `make migrate` / `make migrate-down` / `make migrate-status` | goose up / down / status |
