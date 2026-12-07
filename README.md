@@ -1,86 +1,99 @@
-# Intania Music Fest 2027: Backend
+# Intania Music Fest 2027 Backend
 
-Go API for Intania Music Fest 2027. One service on Cloud Run with PostgreSQL 18. Database schema: [docs/db/schema.md](docs/db/schema.md) (source: [docs/db/schema.dbml](docs/db/schema.dbml)).
+## Overview
+
+The backend API for **Intania Music Fest 2027**: Chula login, sign-up, invite codes, points, rewards, ticket QR codes and staff scans at the event.
+
+One Go service with one PostgreSQL 18 database. In production it runs on Cloud Run with Cloud SQL.
 
 ## Prerequisites
 
-- Go 1.27 (Go 1.21 or newer downloads the right toolchain from `go.mod` by itself)
-- Docker with Compose
+- Go 1.27 (an older Go downloads 1.27 by itself the first time)
+- Docker with Docker Compose
 
-## Quick start
+## How to run
 
-```sh
-cp .env.example .env
-make db-up
-make migrate
-make dev
+1. Start the local database:
+
+   ```bash
+   make db-up
+   ```
+
+   PostgreSQL 18 on `localhost:5432` (user `imf`, password `imf`, database `imf`). `make db-down` stops it and keeps the data.
+
+2. Create your env file:
+
+   ```bash
+   cp .env.example .env
+   ```
+
+   The defaults already match the local database.
+
+3. Apply the migrations:
+
+   ```bash
+   make migrate
+   ```
+
+   Until the first migration exists, this stops with `no migration files found`. That is expected.
+
+4. Start the API:
+
+   ```bash
+   make dev
+   ```
+
+   The API runs at `http://localhost:8080`. API docs: http://localhost:8080/docs
+
+5. Check that it works:
+
+   ```bash
+   curl http://localhost:8080/healthz   # server is up
+   curl http://localhost:8080/readyz    # server can reach the database
+   ```
+
+## Tests
+
+```bash
+make test
 ```
 
-The API listens on http://localhost:8080. In dev, the docs are at `/docs` and the spec at `/openapi.json`. Health checks: `/healthz` and `/readyz`. To run in prod mode locally, use `make dev APP_ENV=prod`.
+Each test gets its own new database and calls the API over real HTTP.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `make db-up` / `make db-down` | Start or stop local Postgres |
-| `make migrate` / `make migrate-down` | Apply migrations / roll back one |
-| `make migrate-status` | Show which migrations are applied |
-| `make migration name=xxx` | Create a new migration file |
-| `make sqlc` | Generate `internal/db` (skips when `db/queries` has no `.sql` file). |
+| `make db-up` / `make db-down` | Start or stop the local database |
 | `make dev` | Run the API |
-| `make test` | Start Postgres and run all tests |
-| `make build` | Build `bin/api` |
+| `make test` | Run all tests |
+| `make migration name=create_users` | Create a new migration file |
+| `make migrate` / `make migrate-down` | Apply new migrations / undo the last one |
+| `make sqlc` | Generate Go code from the SQL in `db/queries/` |
 
 ## Environment variables
 
-`.env` is read by `make`. Copy it from `.env.example`.
+See `.env.example`. Keep it up to date when you add a variable.
 
-| Variable | Required | Default | Description |
-|---|---|---|---|
-| `APP_ENV` | no | `dev` | `dev` or `prod`. In `prod`, logs are JSON for Cloud Logging and `/docs` and `/openapi.json` are off |
-| `PORT` | no | `8080` | HTTP port |
-| `DATABASE_URL` | yes | | Postgres connection URL. Set the pool size in it with `pool_max_conns`, for example `...?sslmode=disable&pool_max_conns=10` (default is the greater of 4 or the CPU count). Tests use the same server: each test creates its own database there, and tests refuse to run unless the host is local |
-| `CORS_ORIGINS` | no | empty | Comma-separated origins allowed to call the API with cookies. Empty means no CORS |
+## Documentation
+
+| Doc | What it covers |
+|---|---|
+| [`AGENTS.md`](AGENTS.md) | Hard rules, and which doc to read and update. Read it before writing code |
+| [`docs/architecture.md`](docs/architecture.md) | Stack, layout, feature packages, module layers |
+| [`docs/conventions.md`](docs/conventions.md) | Errors, database, config, logging, comments |
+| [`docs/testing.md`](docs/testing.md) | How to write tests |
+| [`docs/db/schema.md`](docs/db/schema.md) | What every table and field means |
+| [`docs/deploy.md`](docs/deploy.md) | How deploys and migrations work |
+
 ## Layout
 
 ```
-cmd/api                the API binary
-db/migrations          goose SQL migrations
-db/queries             sqlc queries
-internal/app           router and wiring
-internal/platform      shared code: config, errors, http, pgx, logging
-internal/testkit       test helpers
+cmd/api/             starts the server
+db/migrations/       SQL migrations
+db/queries/          SQL queries
+internal/app/        router and middleware
+internal/infra/      shared code: config, errors, logging
+internal/<module>/   one package per feature
+docs/                database design and deploy guide
 ```
-
-Architecture rules and test rules are in [AGENTS.md](AGENTS.md). More notes are in [docs/](docs/).
-
-## Deploy and migrate
-
-The API runs on Cloud Run. Order for a release: run the **Migrate** workflow (manual), then deploy. The API never runs migrations itself.
-
-| Workflow | Trigger | What it does |
-|---|---|---|
-| PR Checks | pull request | `go vet`, `goose validate`, `go test` |
-| `deploy-dev.yml`, `deploy-prod.yml` | push to `dev` deploys dev. Manual run on `main`, type `DEPLOY_PROD`, deploys prod | Test, build image, deploy a Cloud Run candidate, health check, then move traffic |
-| Migrate | manual, choose `dev` or `prod`, type `MIGRATE_DEV` or `MIGRATE_PROD` | Cloud SQL backup, then `goose up` through the Cloud SQL Auth Proxy. Prod runs only from `main` |
-
-Set these in the GitHub environments `dev` and `prod`.
-
-| Name | Kind | Used by | Description |
-|---|---|---|---|
-| `GCP_WORKLOAD_IDENTITY_PROVIDER` | secret | deploy, migrate | Workload Identity Federation provider |
-| `GCP_SERVICE_ACCOUNT` | secret | deploy, migrate | Service account the workflows act as |
-| `DATABASE_URL` | secret | migrate | Connection URL to `127.0.0.1:5432` (the proxy) |
-| `GCP_PROJECT_ID` | var | deploy, migrate | Google Cloud project |
-| `GCP_REGION` | var | deploy | Cloud Run and Artifact Registry region |
-| `GAR_REPOSITORY` | var | deploy | Artifact Registry repository |
-| `CLOUD_RUN_SERVICE` | var | deploy | Cloud Run service name |
-| `CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT` | var | deploy | Service account of the running service |
-| `CLOUD_SQL_CONNECTION_NAME` | var | deploy, migrate | `project:region:instance` |
-| `CLOUD_SQL_INSTANCE_NAME` | var | migrate | Instance name, for backups |
-| `CORS_ORIGINS` | var | deploy | Comma-separated origins |
-| `CLOUD_RUN_MIN_INSTANCES` | var, optional | deploy | Overrides the workflow default (dev `0`, prod `0`) |
-| `CLOUD_RUN_MAX_INSTANCES` | var, optional | deploy | Overrides the workflow default (dev `1`, prod `3`) |
-| `CLOUD_RUN_MEMORY` | var, optional | deploy | Overrides the workflow default (dev: Cloud Run default, prod `512Mi`) |
-
-`DATABASE_URL` for Cloud Run is set by hand in Secret Manager and linked to the service in Cloud Run. The deploy workflows do not change it.

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Intania-Music-Fest-2027/backend/internal/platform/config"
+	"github.com/Intania-Music-Fest-2027/backend/internal/infra/config"
 )
 
 func env(m map[string]string) func(string) string {

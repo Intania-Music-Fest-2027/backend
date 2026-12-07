@@ -10,9 +10,9 @@ import (
 	"testing"
 
 	"github.com/Intania-Music-Fest-2027/backend/internal/app"
-	"github.com/Intania-Music-Fest-2027/backend/internal/platform/config"
-	"github.com/Intania-Music-Fest-2027/backend/internal/platform/pgx"
-	"github.com/Intania-Music-Fest-2027/backend/internal/testkit"
+	"github.com/Intania-Music-Fest-2027/backend/internal/apptest"
+	"github.com/Intania-Music-Fest-2027/backend/internal/infra/config"
+	"github.com/Intania-Music-Fest-2027/backend/internal/infra/pgx"
 )
 
 func get(t *testing.T, c *http.Client, url string) (int, http.Header, []byte) {
@@ -31,7 +31,7 @@ func get(t *testing.T, c *http.Client, url string) (int, http.Header, []byte) {
 
 func TestHealthz(t *testing.T) {
 	t.Parallel()
-	s := testkit.NewServer(t)
+	s := apptest.NewServer(t)
 	status, _, body := get(t, s.Client, s.URL+"/healthz")
 	if status != http.StatusOK {
 		t.Fatalf("status %d, body %s", status, body)
@@ -40,7 +40,7 @@ func TestHealthz(t *testing.T) {
 
 func TestReadyz_OK(t *testing.T) {
 	t.Parallel()
-	s := testkit.NewServer(t)
+	s := apptest.NewServer(t)
 	status, _, body := get(t, s.Client, s.URL+"/readyz")
 	if status != http.StatusOK {
 		t.Fatalf("status %d, body %s", status, body)
@@ -49,7 +49,7 @@ func TestReadyz_OK(t *testing.T) {
 
 func TestReadyz_DatabaseDown(t *testing.T) {
 	t.Parallel()
-	pool, err := pgx.NewPool(context.Background(), testkit.DB(t))
+	pool, err := pgx.NewPool(context.Background(), apptest.DB(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestReadyz_DatabaseDown(t *testing.T) {
 
 func TestUnknownRoute_IsProblemJSON(t *testing.T) {
 	t.Parallel()
-	s := testkit.NewServer(t)
+	s := apptest.NewServer(t)
 	status, header, body := get(t, s.Client, s.URL+"/api/v1/nope")
 	if status != http.StatusNotFound {
 		t.Fatalf("status %d, body %s", status, body)

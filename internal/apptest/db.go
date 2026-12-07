@@ -1,4 +1,4 @@
-package testkit
+package apptest
 
 import (
 	"context"

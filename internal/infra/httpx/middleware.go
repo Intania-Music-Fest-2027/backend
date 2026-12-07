@@ -10,7 +10,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
 
-	"github.com/Intania-Music-Fest-2027/backend/internal/platform/apierr"
+	"github.com/Intania-Music-Fest-2027/backend/internal/infra/apierr"
 )
 
 func Logger(log *slog.Logger) func(http.Handler) http.Handler {

@@ -1,4 +1,4 @@
-package testkit
+package apptest
 
 import (
 	"context"
@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	"github.com/Intania-Music-Fest-2027/backend/internal/app"
-	"github.com/Intania-Music-Fest-2027/backend/internal/platform/config"
-	"github.com/Intania-Music-Fest-2027/backend/internal/platform/pgx"
+	"github.com/Intania-Music-Fest-2027/backend/internal/infra/config"
+	"github.com/Intania-Music-Fest-2027/backend/internal/infra/pgx"
 )
 
 type Server struct {

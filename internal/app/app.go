@@ -11,9 +11,9 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/Intania-Music-Fest-2027/backend/internal/platform/apierr"
-	"github.com/Intania-Music-Fest-2027/backend/internal/platform/config"
-	"github.com/Intania-Music-Fest-2027/backend/internal/platform/httpx"
+	"github.com/Intania-Music-Fest-2027/backend/internal/infra/apierr"
+	"github.com/Intania-Music-Fest-2027/backend/internal/infra/config"
+	"github.com/Intania-Music-Fest-2027/backend/internal/infra/httpx"
 )
 
 type Deps struct {

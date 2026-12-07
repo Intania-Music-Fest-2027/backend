@@ -1,0 +1,60 @@
+# Architecture
+
+The hard rules in [AGENTS.md](../AGENTS.md) also apply. This file adds the details.
+
+Go modular monolith, vertical slices ("Clean-lite"). One service, one package per feature.
+
+## Stack
+
+- Go 1.27, module `github.com/Intania-Music-Fest-2027/backend`
+- chi v5 router, Huma v2 (`humachi` adapter). `/docs` and `/openapi.json` are served in dev only
+- PostgreSQL 18, pgx v5 (`pgxpool`)
+- sqlc for queries. Generated code is committed
+- goose v3 for migrations: the CLI for real databases, the library only in `internal/apptest`
+- The `sqlc` and `goose` CLIs run through `make`, pinned by version in the Makefile. They are not in `go.mod`
+
+## Layout
+
+```
+cmd/api/              main: config, pool, logger, app.New, http.Server, graceful shutdown
+db/migrations/        goose .sql files, embedded (embed.go)
+db/queries/           sqlc .sql files, one per module
+internal/app/         app.New: router, middleware, Huma API, /healthz, /readyz, route groups
+internal/db/          sqlc output
+internal/infra/       config, apierr, httpx, pgx, logging
+internal/apptest/     test database and test server
+internal/<module>/    one package per feature, created only when the feature is built
+```
+
+## A feature package
+
+Each feature is one package, `internal/<module>/`. Create it only when you build the feature.
+
+| File | What goes in it |
+|---|---|
+| `routes.go` | Huma operations, input and output structs. Maps `db.*` rows to output structs |
+| `service.go` | Orchestration, transactions, row locks. Calls sqlc directly. No repository interfaces |
+| `errors.go` | Domain errors, for example `ErrInsufficientPoints` |
+| `rules.go` | Only when pure logic has many cases |
+
+## Rules
+
+- `rules.go` inputs are plain values or a small input struct made for that rule. Time is passed in.
+- Interfaces only at external edges: `Storage`, `OIDC`. Everything else is a concrete type.
+- A service method that can join a caller's transaction takes `q *db.Queries` as an argument.
+- Module layers, from low to high:
+  - bottom: points, settings
+  - middle: invite, rewards, codes, activities, rank, me, auth
+  - top: signup, participants, dashboard, roles, attendance, ticket
+- `main` and `internal/app` wire services with constructors. No globals for services.
+- Routes go under `/api/v1`. Admin routes go under `/api/v1/admin`. `/healthz` and `/readyz` are at the root.
+
+## Not built yet
+
+Add these with the first module that needs them:
+
+- a `Clock` interface, with a fake for tests
+- a domain error registry
+- Postgres `23505` (unique violation) mapping
+- a transaction helper
+- a template test database, if tests get slow

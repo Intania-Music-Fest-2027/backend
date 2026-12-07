@@ -1,6 +1,6 @@
 # Intania Music Fest — Schema reference
 
-What every table and field means. Schema source: [schema.dbml](schema.dbml) · Why things are the way they are: [decisions.md](decisions.md)
+What every table and field means. Schema source: [schema.dbml](schema.dbml)
 
 PostgreSQL 18.
 
