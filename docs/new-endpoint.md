@@ -305,7 +305,7 @@ func TestRedeem_OK(t *testing.T) {
 }
 ```
 
-Seeding test data: `apptest.NewServer` does not give tests access to the database yet. The first feature that needs seed rows should add that to `apptest` and update [testing.md](testing.md).
+Seeding test data: tests insert rows through `s.Pool`, the pool of the test database on `apptest.Server`. See [testing.md](testing.md).
 
 ### 9. Unit test: `internal/codes/rules_test.go`
 

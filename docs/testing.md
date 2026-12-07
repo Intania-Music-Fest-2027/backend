@@ -9,6 +9,7 @@ The hard rules in [AGENTS.md](../AGENTS.md) also apply. This file adds the detai
 - `apptest` creates a fresh database on the `DATABASE_URL` server for each test, runs all migrations on it, and drops it at the end.
 - `DATABASE_URL` is required. A test fails (it does not skip) when it is missing, or when its host is not `localhost`, `127.0.0.1` or `::1`.
 - Tests may use `t.Parallel()`.
+- Seed rows and read the database through `s.Pool` (the `*pgxpool.Pool` of the test database). Seeded rows must pass every `CHECK` in the migrations, for example `faculty = '21'` for `eng_student`, and unique, upper-case invite codes.
 
 ## Unit tests
 

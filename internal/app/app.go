@@ -14,6 +14,8 @@ import (
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/apierr"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/config"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/httpx"
+	"github.com/Intania-Music-Fest-2027/backend/internal/rank"
+	"github.com/Intania-Music-Fest-2027/backend/internal/settings"
 )
 
 type Deps struct {
@@ -55,7 +57,11 @@ func apiConfig(cfg config.Config) huma.Config {
 	return c
 }
 
-func registerRoutes(v1, admin huma.API, deps Deps) {}
+func registerRoutes(v1, admin huma.API, deps Deps) {
+	settingsSvc := settings.NewService(deps.Pool)
+	rankSvc := rank.NewService(deps.Pool, settingsSvc)
+	rank.Register(v1, rankSvc)
+}
 
 type healthOutput struct {
 	Body struct {

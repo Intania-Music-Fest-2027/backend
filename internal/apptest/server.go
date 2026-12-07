@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/Intania-Music-Fest-2027/backend/internal/app"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/config"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/pgx"
@@ -16,6 +18,7 @@ import (
 type Server struct {
 	URL    string
 	Client *http.Client
+	Pool   *pgxpool.Pool
 }
 
 func NewServer(t testing.TB) *Server {
@@ -37,5 +40,5 @@ func NewServer(t testing.TB) *Server {
 	if err != nil {
 		t.Fatalf("cookie jar: %v", err)
 	}
-	return &Server{URL: srv.URL, Client: &http.Client{Jar: jar}}
+	return &Server{URL: srv.URL, Client: &http.Client{Jar: jar}, Pool: pool}
 }
