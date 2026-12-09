@@ -37,11 +37,14 @@ Set these in the GitHub environments `dev` and `prod`.
 | `CLOUD_SQL_CONNECTION_NAME` | var | deploy, migrate | `project:region:instance` |
 | `CLOUD_SQL_INSTANCE_NAME` | var | migrate | Instance name, for backups |
 | `CORS_ORIGINS` | var | deploy | Frontend origins, comma separated |
+| `FRONTEND_URL` | var | deploy | Frontend base URL, used to build invite links and sign-in redirects. Required in prod |
+| `GOOGLE_CLIENT_ID` | var | deploy | Google OAuth client id. Required in prod |
+| `GOOGLE_REDIRECT_URL` | var | deploy | `https://<api host>/api/v1/auth/google/callback`. Must be listed in the Google OAuth client. Required in prod |
 | `CLOUD_RUN_MIN_INSTANCES` | var, optional | deploy | Default: dev `0`, prod `0` |
 | `CLOUD_RUN_MAX_INSTANCES` | var, optional | deploy | Default: dev `1`, prod `3` |
 | `CLOUD_RUN_MEMORY` | var, optional | deploy | Default: dev uses the Cloud Run default, prod `512Mi` |
 
-`DATABASE_URL` for the running service is set by hand in Secret Manager and linked in Cloud Run. The deploy workflows do not change it.
+`DATABASE_URL`, `SESSION_SECRET` (at least 32 characters, for example `openssl rand -base64 48`) and `GOOGLE_CLIENT_SECRET` for the running service are set by hand in Secret Manager and linked in Cloud Run. The deploy workflows do not change them. Changing `SESSION_SECRET` signs everyone out.
 
 ## Not done yet
 
