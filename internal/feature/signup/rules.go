@@ -104,10 +104,6 @@ func roundFor(userType, current string) (string, bool) {
 		if current == roundChula || current == roundExternal {
 			return roundChula, true
 		}
-	case typeChulaStaff:
-		if current == roundChula || current == roundExternal {
-			return current, true
-		}
 	default:
 		if current == roundExternal {
 			return roundExternal, true

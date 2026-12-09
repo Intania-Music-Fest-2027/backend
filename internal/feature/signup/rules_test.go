@@ -40,7 +40,6 @@ func TestDecide_Rounds(t *testing.T) {
 		{"chula round without the eng switch", engStudent, signup.OpenRounds{Chula: true}, engForm, "eng_student", "chula"},
 		{"chula student in the chula round", chulaStudent, chulaRound, signup.Form{}, "chula_student", "chula"},
 		{"chula student in the external round is recorded as chula", chulaStudent, externalRound, signup.Form{}, "chula_student", "chula"},
-		{"chula staff in the chula round", chulaStaff, chulaRound, signup.Form{}, "chula_staff", "chula"},
 		{"chula staff in the external round", chulaStaff, externalRound, signup.Form{}, "chula_staff", "external"},
 		{"alumni in the external round", external, externalRound, signup.Form{UserType: "chula_alumni"}, "chula_alumni", "external"},
 		{"other in the external round", external, externalRound, signup.Form{UserType: "other", UserTypeOther: &note}, "other", "external"},
@@ -71,6 +70,7 @@ func TestDecide_Closed(t *testing.T) {
 		{"eng student while closed", engStudent, closed, signup.Form{EngGroup: &group}},
 		{"chula student in the eng round", chulaStudent, engRound, signup.Form{}},
 		{"chula staff in the eng round", chulaStaff, engRound, signup.Form{}},
+		{"chula staff in the chula round", chulaStaff, chulaRound, signup.Form{}},
 		{"external in the chula round", external, chulaRound, signup.Form{UserType: "chula_alumni"}},
 		{"external switch alone does not open the external round", external, signup.OpenRounds{External: true}, signup.Form{UserType: "chula_alumni"}},
 	}

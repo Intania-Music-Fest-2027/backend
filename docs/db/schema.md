@@ -209,7 +209,7 @@ Everyone who has signed up, including staff and admins. A row is created only wh
 - `email`, `student_id`, `year` and `faculty` come from the verified Google account, not the form.
 - `user_type`: `eng_student` or `chula_student` for `@student.chula.ac.th` (by faculty), `chula_staff` for `@chula.ac.th`, `chula_alumni` or `other` (picked on the form) for any other account.
 - The open round comes from `site_settings`: `external` when `round_chula_open` and `round_external_open` are on, else `chula` when `round_chula_open` is on, else `eng` when `round_eng_open` is on, else closed.
-- Who may sign up: `eng_student` from the eng round on, `chula_student` and `chula_staff` from the chula round on, `chula_alumni` and `other` only in the external round. Anyone else gets `403 REGISTRATION_CLOSED`.
+- Who may sign up: `eng_student` from the eng round on, `chula_student` from the chula round on, `chula_staff`, `chula_alumni` and `other` only in the external round. Anyone else gets `403 REGISTRATION_CLOSED`.
 - `round` is the open round at sign-up. Students can't be `external`, so a student who signs up in the external round gets `chula`.
 - A second sign-up for the same email or student id gets `409 ALREADY_SIGNED_UP`.
 - The form does not take an invite code yet, and `invite_code` comes from a placeholder generator. Both switch to the invite module when it is merged.
