@@ -60,6 +60,19 @@ func Decide(id auth.Identity, open OpenRounds, f Form) (Decision, error) {
 	return Decision{UserType: userType, Round: round}, nil
 }
 
+func SuggestedUserType(id auth.Identity) (userType string, canPick bool) {
+	switch {
+	case id.IsEng():
+		return typeEngStudent, false
+	case id.Kind == auth.KindStudent:
+		return typeChulaStudent, false
+	case id.Kind == auth.KindStaff:
+		return typeChulaStaff, true
+	default:
+		return "", true
+	}
+}
+
 func userTypeOf(id auth.Identity, f Form) (string, error) {
 	if id.Kind == auth.KindStudent {
 		if f.UserType != "" {

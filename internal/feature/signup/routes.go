@@ -30,7 +30,47 @@ type signupOutput struct {
 	Body      me.Profile
 }
 
+type prefillOutput struct {
+	Body struct {
+		Email           string  `json:"email"`
+		UserType        *string `json:"userType" enum:"eng_student,chula_student,chula_staff" doc:"Students: their fixed user type. @chula.ac.th: chula_staff, to pre-select. Anyone else: null"`
+		CanPickUserType bool    `json:"canPickUserType" doc:"true: show the user type choice (chula_staff, chula_alumni, other) and send userType. false: students, don't send userType"`
+		StudentID       *string `json:"studentId" doc:"Only for students"`
+		Year            *int    `json:"year" doc:"Class year. Only for students"`
+		Faculty         *string `json:"faculty" doc:"Faculty code, 21 is Engineering. Only for students"`
+	}
+}
+
 func Register(v1 huma.API, svc *Service, authSvc *auth.Service) {
+	huma.Register(v1, huma.Operation{
+		OperationID: "signup-prefill",
+		Method:      http.MethodGet,
+		Path:        "/signup/prefill",
+		Summary:     "Get what the sign-up form knows from the Google account",
+		Description: "Needs the sign-up cookie from the Google callback. Use it to fill and pre-select the sign-up form.",
+		Tags:        []string{"signup"},
+		Errors:      []int{http.StatusUnauthorized, http.StatusForbidden},
+	}, func(ctx context.Context, _ *struct{}) (*prefillOutput, error) {
+		email, err := auth.PendingEmail(ctx)
+		if err != nil {
+			return nil, err
+		}
+		p, err := svc.Prefill(email)
+		if err != nil {
+			return nil, err
+		}
+		out := &prefillOutput{}
+		out.Body.Email = p.Email
+		out.Body.CanPickUserType = p.CanPickUserType
+		if p.UserType != "" {
+			out.Body.UserType = &p.UserType
+		}
+		if p.StudentID != "" {
+			out.Body.StudentID, out.Body.Year, out.Body.Faculty = &p.StudentID, &p.Year, &p.Faculty
+		}
+		return out, nil
+	})
+
 	huma.Register(v1, huma.Operation{
 		OperationID: "signup",
 		Method:      http.MethodPost,

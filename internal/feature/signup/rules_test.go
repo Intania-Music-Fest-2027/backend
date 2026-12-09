@@ -120,3 +120,27 @@ func assertCode(t *testing.T, err error, want apierr.Code) {
 		t.Errorf("error %v, want %s", err, want)
 	}
 }
+
+func TestSuggestedUserType(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name        string
+		id          auth.Identity
+		wantType    string
+		wantCanPick bool
+	}{
+		{"eng student", engStudent, "eng_student", false},
+		{"chula student", chulaStudent, "chula_student", false},
+		{"chula staff account", chulaStaff, "chula_staff", true},
+		{"external", external, "", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			gotType, gotCanPick := signup.SuggestedUserType(tt.id)
+			if gotType != tt.wantType || gotCanPick != tt.wantCanPick {
+				t.Errorf("SuggestedUserType = %q, %v, want %q, %v", gotType, gotCanPick, tt.wantType, tt.wantCanPick)
+			}
+		})
+	}
+}

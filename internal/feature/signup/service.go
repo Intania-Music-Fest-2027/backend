@@ -35,6 +35,31 @@ type Input struct {
 	Gender    string
 }
 
+type Prefill struct {
+	Email           string
+	UserType        string
+	CanPickUserType bool
+	StudentID       string
+	Year            int
+	Faculty         string
+}
+
+func (s *Service) Prefill(email string) (Prefill, error) {
+	id, err := auth.Classify(email, time.Now())
+	if err != nil {
+		return Prefill{}, err
+	}
+	userType, canPick := SuggestedUserType(id)
+	return Prefill{
+		Email:           id.Email,
+		UserType:        userType,
+		CanPickUserType: canPick,
+		StudentID:       id.StudentID,
+		Year:            id.Year,
+		Faculty:         id.Faculty,
+	}, nil
+}
+
 func (s *Service) SignUp(ctx context.Context, email string, in Input) (db.User, error) {
 	id, err := auth.Classify(email, time.Now())
 	if err != nil {

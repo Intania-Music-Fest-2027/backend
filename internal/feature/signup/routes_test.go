@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/Intania-Music-Fest-2027/backend/internal/apptest"
@@ -148,11 +149,77 @@ func TestSignup_Gmail(t *testing.T) {
 	}
 }
 
+func TestSignupPrefill_WithoutGoogleSignIn(t *testing.T) {
+	t.Parallel()
+	s := apptest.NewServer(t)
+	resp := s.Do(t, http.MethodGet, "/api/v1/signup/prefill", nil)
+	if resp.StatusCode != http.StatusUnauthorized || resp.Code(t) != "UNAUTHORIZED" {
+		t.Errorf("status %d, body %s", resp.StatusCode, resp.Body)
+	}
+}
+
+func TestSignupPrefill(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		email       string
+		wantType    *string
+		wantCanPick bool
+		wantFaculty *string
+	}{
+		{engEmail, ptr("eng_student"), false, ptr("21")},
+		{"6930012322@student.chula.ac.th", ptr("chula_student"), false, ptr("22")},
+		{"someone@chula.ac.th", ptr("chula_staff"), true, nil},
+		{"someone@gmail.com", nil, true, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.email, func(t *testing.T) {
+			t.Parallel()
+			s := apptest.NewServer(t)
+			startSignup(t, s, tt.email)
+			resp := s.Do(t, http.MethodGet, "/api/v1/signup/prefill", nil)
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
+			}
+			var got struct {
+				Email           string  `json:"email"`
+				UserType        *string `json:"userType"`
+				CanPickUserType bool    `json:"canPickUserType"`
+				StudentID       *string `json:"studentId"`
+				Faculty         *string `json:"faculty"`
+			}
+			if err := json.Unmarshal(resp.Body, &got); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+			if got.Email != tt.email || deref(got.UserType) != deref(tt.wantType) || got.CanPickUserType != tt.wantCanPick ||
+				deref(got.Faculty) != deref(tt.wantFaculty) || (got.StudentID == nil) != (tt.wantFaculty == nil) {
+				t.Errorf("prefill %+v", got)
+			}
+		})
+	}
+}
+
+func TestSignup_GmailPickingChulaStaff(t *testing.T) {
+	t.Parallel()
+	s := apptest.NewServer(t)
+	openRounds(t, s, "round_chula_open", "round_external_open")
+	startSignup(t, s, "someone@gmail.com")
+	resp := s.Do(t, http.MethodPost, "/api/v1/signup", map[string]any{
+		"firstName": "Somchai", "lastName": "Jaidee", "phone": "0812345678", "gender": "male",
+		"userType": "chula_staff", "pdpaConsent": true,
+	})
+	if resp.StatusCode != http.StatusCreated || decode(t, resp).UserType != "chula_staff" {
+		t.Errorf("status %d, body %s", resp.StatusCode, resp.Body)
+	}
+}
+
+func ptr(s string) *string { return &s }
+
 func startSignup(t *testing.T, s *apptest.Server, email string) {
 	t.Helper()
 	claims := auth.Claims{Email: email, EmailVerified: true}
-	if email == engEmail {
-		claims.HostedDomain = "student.chula.ac.th"
+	_, claims.HostedDomain, _ = strings.Cut(email, "@")
+	if claims.HostedDomain != "student.chula.ac.th" && claims.HostedDomain != "chula.ac.th" {
+		claims.HostedDomain = ""
 	}
 	resp := s.GoogleLogin(t, claims)
 	if resp.Header.Get("Location") != apptest.FrontendURL+"/register" {
