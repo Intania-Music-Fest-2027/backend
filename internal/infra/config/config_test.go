@@ -7,10 +7,6 @@ import (
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/config"
 )
 
-func env(m map[string]string) func(string) string {
-	return func(k string) string { return m[k] }
-}
-
 func TestLoadFrom_Defaults(t *testing.T) {
 	t.Parallel()
 	cfg, err := config.LoadFrom(env(map[string]string{"DATABASE_URL": "postgres://x"}))
@@ -45,4 +41,8 @@ func TestLoadFrom_Invalid(t *testing.T) {
 			t.Errorf("error should mention %s: %v", want, err)
 		}
 	}
+}
+
+func env(m map[string]string) func(string) string {
+	return func(k string) string { return m[k] }
 }

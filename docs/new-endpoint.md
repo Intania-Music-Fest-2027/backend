@@ -48,8 +48,8 @@ HTTP request
 | 5 | `internal/feature/codes/service.go` | new |
 | 6 | `internal/feature/codes/routes.go` | new |
 | 7 | `internal/app/app.go` | add wiring in `registerRoutes` |
-| 8 | `internal/feature/codes/routes_test.go` | new, integration test |
-| 9 | `internal/feature/codes/rules_test.go` | new, unit test for `rules.go` |
+| 8 | `internal/feature/codes/routes_test.go` | new, integration test (required) |
+| 9 | `internal/feature/codes/rules_test.go` | new, only when needed: unit test for `rules.go` with many cases |
 
 If the table needs a change, add a migration first (`make migration name=xxx`) and update [db/schema.md](db/schema.md) and `schema.dbml`.
 
@@ -307,9 +307,9 @@ func TestRedeem_OK(t *testing.T) {
 
 Seeding test data: tests insert rows through `s.Pool`, the pool of the test database on `apptest.Server`. See [testing.md](testing.md).
 
-### 9. Unit test: `internal/feature/codes/rules_test.go`
+### 9. Unit test (only when needed): `internal/feature/codes/rules_test.go`
 
-Only for `rules.go`. A table test with every case and boundary, for example `UserCount = MaxUsers - 1` and `UserCount = MaxUsers`. Check the returned `Code` of each error. Do not repeat those edge cases in the integration test.
+Skip this step unless `rules.go` has many cases that an integration test cannot cover well. Then write a table test with every case and boundary, for example `UserCount = MaxUsers - 1` and `UserCount = MaxUsers`. Check the returned `Code` of each error. Do not repeat those edge cases in the integration test.
 
 ## Checklist
 
@@ -320,6 +320,6 @@ Only for `rules.go`. A table test with every case and boundary, for example `Use
 - [ ] No `db.*` in outputs. No import of a higher layer. No comments except `TODO:`, `FIX:`, `TEST:`. No `toProblem` or per-module error mapping.
 - [ ] Services and rules return apierr errors unwrapped.
 - [ ] Wire it in `registerRoutes`.
-- [ ] Integration test for the flow, unit test for `rules.go`. Run `make test`.
+- [ ] Integration test for the flow (required). Unit test for `rules.go` only when needed. Run `make test`.
 - [ ] Check it in `/docs` with `make dev`. Check the new codes in the `code` enum at `/openapi.json`.
 - [ ] Update docs that the change makes wrong (see "Keep docs in sync" in AGENTS.md).
