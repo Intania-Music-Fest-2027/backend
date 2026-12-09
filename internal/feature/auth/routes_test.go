@@ -129,6 +129,17 @@ func TestCallback_ReplayAfterSuccess(t *testing.T) {
 	assertRedirect(t, resp, loginFailed)
 }
 
+func TestCallback_DatabaseDown(t *testing.T) {
+	t.Parallel()
+	s := apptest.NewServer(t)
+	state := s.StartGoogleLogin(t, "other")
+	s.Pool.Close()
+	resp := s.FinishGoogleLogin(t, state, verified("someone@gmail.com"))
+	assertRedirect(t, resp, loginFailed)
+	assertNoCookie(t, resp, "imf_session")
+	assertNoCookie(t, resp, "imf_signup")
+}
+
 func TestCallback_NewUserGoesToSignup(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)

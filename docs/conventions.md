@@ -24,6 +24,7 @@ The hard rules in [AGENTS.md](../AGENTS.md) also apply. This file adds the detai
 - In a 4xx response, a plain error is dropped. Only `huma.ErrorDetail` entries (for example one per invalid field) reach the client.
 - Huma's own errors (for example `huma.Error409Conflict`) also become problem+json, with a code derived from the status.
 - Router 404 and 405 and panics use `apierr.Write(w, apierr.CodeX, detail)`.
+- A handler that answers with a redirect instead of an error body (the Google callback) logs a non-apierr error with `apierr.LogUnhandled(ctx, err)`, the same `unhandled_error` line.
 - `/readyz` is a Huma operation. When the database is down, it returns `apierr.New(apierr.CodeNotReady, ...)`, which Huma writes as `application/problem+json` with status 503.
 
 ## Database

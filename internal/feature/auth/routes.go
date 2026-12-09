@@ -69,7 +69,8 @@ func Register(v1 huma.API, svc *Service, frontendURL string) {
 		case errors.As(err, &p):
 			out.Location = frontendURL + frontendLoginPath + "?error=" + url.QueryEscape(string(p.Code))
 		case err != nil:
-			return nil, err
+			apierr.LogUnhandled(ctx, err)
+			out.Location = frontendURL + frontendLoginPath + "?error=" + string(apierr.CodeLoginFailed)
 		case newUser:
 			out.Location = frontendURL + frontendSignupPath
 			out.SetCookie = append(out.SetCookie, svc.ClearSessionCookie(), cookie)
