@@ -1,8 +1,11 @@
 package invite
 
 import (
+	"errors"
 	"strings"
 	"testing"
+
+	"github.com/Intania-Music-Fest-2027/backend/internal/infra/apierr"
 )
 
 func TestNormalizeCode(t *testing.T) {
@@ -47,6 +50,45 @@ func TestInvitePoints(t *testing.T) {
 		inviter, invitee := InvitePoints(c.eng, rates)
 		if inviter != c.wantInviter || invitee != c.wantInvitee {
 			t.Errorf("%s: got %d/%d, want %d/%d", c.name, inviter, invitee, c.wantInviter, c.wantInvitee)
+		}
+	}
+}
+
+func TestValidateAdminCode(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		raw  string
+		want string
+		ok   bool
+	}{
+		{"trims and upper-cases", " imf888 ", "IMF888", true},
+		{"dash allowed", "eng-vip", "ENG-VIP", true},
+		{"shortest", "abcd", "ABCD", true},
+		{"longest", strings.Repeat("A", 32), strings.Repeat("A", 32), true},
+		{"6 chars with a look-alike is not an invite code", "AB12CD", "AB12CD", true},
+		{"6 chars with a dash is not an invite code", "ABCDE-", "ABCDE-", true},
+		{"7 invite-alphabet chars is not an invite code", "ABCDEFG", "ABCDEFG", true},
+		{"too short", "ABC", "", false},
+		{"too long", strings.Repeat("A", 33), "", false},
+		{"empty", "  ", "", false},
+		{"space inside", "IMF 888", "", false},
+		{"underscore", "IMF_888", "", false},
+		{"thai", "ไทยไทย", "", false},
+		{"looks like an invite code", "abcdef", "", false},
+		{"looks like an invite code with digits", "XYZ234", "", false},
+	}
+	for _, c := range cases {
+		got, err := ValidateAdminCode(c.raw)
+		if c.ok {
+			if err != nil || got != c.want {
+				t.Errorf("%s: ValidateAdminCode(%q) = %q, %v; want %q", c.name, c.raw, got, err, c.want)
+			}
+			continue
+		}
+		var p *apierr.Problem
+		if !errors.As(err, &p) || p.Code != apierr.CodeValidationFailed || got != "" {
+			t.Errorf("%s: ValidateAdminCode(%q) = %q, %v; want VALIDATION_FAILED", c.name, c.raw, got, err)
 		}
 	}
 }

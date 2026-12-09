@@ -1,12 +1,19 @@
 package invite
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+
+	"github.com/Intania-Music-Fest-2027/backend/internal/infra/apierr"
+)
 
 const (
 	codeLength   = 6
 	codeAlphabet = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 	acceptBelow  = 256 / len(codeAlphabet) * len(codeAlphabet)
 )
+
+var adminCodePattern = regexp.MustCompile(`^[A-Z0-9-]{4,32}$`)
 
 type Rates struct {
 	EngInviter   int32
@@ -34,6 +41,29 @@ func NormalizeCode(raw string) (string, bool) {
 		}
 	}
 	return code, true
+}
+
+func ValidateAdminCode(raw string) (string, error) {
+	code := strings.ToUpper(strings.TrimSpace(raw))
+	if !adminCodePattern.MatchString(code) {
+		return "", apierr.New(apierr.CodeValidationFailed, "An admin code must be 4 to 32 letters, digits or dashes.")
+	}
+	if looksLikeInviteCode(code) {
+		return "", apierr.New(apierr.CodeValidationFailed, "An admin code cannot look like an invite code.")
+	}
+	return code, nil
+}
+
+func looksLikeInviteCode(code string) bool {
+	if len(code) != codeLength {
+		return false
+	}
+	for i := 0; i < len(code); i++ {
+		if strings.IndexByte(codeAlphabet, code[i]) < 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func codeFromBytes(random []byte) (string, bool) {
