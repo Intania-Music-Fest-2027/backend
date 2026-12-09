@@ -205,7 +205,14 @@ Everyone who has signed up, including staff and admins. A row is created only wh
 
 **Invite codes** are always on (no switch). A user enters at most one invite code, only on the sign-up form. One person's code can be used by any number of people, and both sides get points (`eng_*_points` if the inviter is an `eng_student`, otherwise `other_*_points`). Admin codes (`codes`) are separate and can be limited with `max_users`.
 
-**Sign-up** (`POST /api/v1/signup`, `internal/feature/signup`) needs the sign-up cookie from Google sign-in. `email`, `student_id`, `year` and `faculty` come from the verified Google account, not the form. `user_type` is `eng_student` / `chula_student` for `@student.chula.ac.th` (by faculty), `chula_staff` for `@chula.ac.th`, and `chula_alumni` / `other` (picked on the form) for any other account. The open round is read from `site_settings`: `external` when `round_chula_open` and `round_external_open` are on, else `chula` when `round_chula_open` is on, else `eng` when `round_eng_open` is on, else closed. `round` is the open round at sign-up, except that students can't be `external`, so a student who signs up in the external round gets `chula`. Who may sign up: `eng_student` from the eng round, `chula_student` and `chula_staff` from the chula round, `chula_alumni` and `other` only in the external round. Otherwise `403 REGISTRATION_CLOSED`. A second sign-up for the same email or student id gets `409 ALREADY_SIGNED_UP`.
+**Sign-up** (`POST /api/v1/signup`, `internal/feature/signup`) creates the row. It needs the sign-up cookie from Google sign-in and `pdpaConsent: true`.
+- `email`, `student_id`, `year` and `faculty` come from the verified Google account, not the form.
+- `user_type`: `eng_student` or `chula_student` for `@student.chula.ac.th` (by faculty), `chula_staff` for `@chula.ac.th`, `chula_alumni` or `other` (picked on the form) for any other account.
+- The open round comes from `site_settings`: `external` when `round_chula_open` and `round_external_open` are on, else `chula` when `round_chula_open` is on, else `eng` when `round_eng_open` is on, else closed.
+- Who may sign up: `eng_student` from the eng round on, `chula_student` and `chula_staff` from the chula round on, `chula_alumni` and `other` only in the external round. Anyone else gets `403 REGISTRATION_CLOSED`.
+- `round` is the open round at sign-up. Students can't be `external`, so a student who signs up in the external round gets `chula`.
+- A second sign-up for the same email or student id gets `409 ALREADY_SIGNED_UP`.
+- The form does not take an invite code yet, and `invite_code` comes from a placeholder generator. Both switch to the invite module when it is merged.
 
 **ENG reward access** isn't a column. A user has it if any of these is true:
 - `user_type = eng_student`
