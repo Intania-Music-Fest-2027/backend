@@ -40,7 +40,9 @@ func TestDecide_Rounds(t *testing.T) {
 		{"chula round without the eng switch", engStudent, signup.OpenRounds{Chula: true}, engForm, "eng_student", "chula"},
 		{"chula student in the chula round", chulaStudent, chulaRound, signup.Form{}, "chula_student", "chula"},
 		{"chula student in the external round is recorded as chula", chulaStudent, externalRound, signup.Form{}, "chula_student", "chula"},
-		{"chula staff in the external round", chulaStaff, externalRound, signup.Form{}, "chula_staff", "external"},
+		{"chula staff account in the external round", chulaStaff, externalRound, signup.Form{UserType: "chula_staff"}, "chula_staff", "external"},
+		{"chula staff account picking alumni", chulaStaff, externalRound, signup.Form{UserType: "chula_alumni"}, "chula_alumni", "external"},
+		{"gmail picking chula staff", external, externalRound, signup.Form{UserType: "chula_staff"}, "chula_staff", "external"},
 		{"alumni in the external round", external, externalRound, signup.Form{UserType: "chula_alumni"}, "chula_alumni", "external"},
 		{"other in the external round", external, externalRound, signup.Form{UserType: "other", UserTypeOther: &note}, "other", "external"},
 	}
@@ -69,8 +71,8 @@ func TestDecide_Closed(t *testing.T) {
 	}{
 		{"eng student while closed", engStudent, closed, signup.Form{EngGroup: &group}},
 		{"chula student in the eng round", chulaStudent, engRound, signup.Form{}},
-		{"chula staff in the eng round", chulaStaff, engRound, signup.Form{}},
-		{"chula staff in the chula round", chulaStaff, chulaRound, signup.Form{}},
+		{"chula staff in the eng round", chulaStaff, engRound, signup.Form{UserType: "chula_staff"}},
+		{"chula staff in the chula round", chulaStaff, chulaRound, signup.Form{UserType: "chula_staff"}},
 		{"external in the chula round", external, chulaRound, signup.Form{UserType: "chula_alumni"}},
 		{"external switch alone does not open the external round", external, signup.OpenRounds{External: true}, signup.Form{UserType: "chula_alumni"}},
 	}
@@ -95,9 +97,10 @@ func TestDecide_InvalidForm(t *testing.T) {
 		{"eng student with an unknown group", engStudent, signup.Form{EngGroup: &badGroup}},
 		{"chula student with a group", chulaStudent, signup.Form{EngGroup: &group}},
 		{"external with a group", external, signup.Form{UserType: "chula_alumni", EngGroup: &group}},
-		{"chula account picking a user type", chulaStaff, signup.Form{UserType: "other", UserTypeOther: &note}},
+		{"chula student picking a user type", chulaStudent, signup.Form{UserType: "other", UserTypeOther: &note}},
+		{"chula staff account without a user type", chulaStaff, signup.Form{}},
 		{"external without a user type", external, signup.Form{}},
-		{"external picking a chula type", external, signup.Form{UserType: "chula_staff"}},
+		{"external picking a student type", external, signup.Form{UserType: "chula_student"}},
 		{"other without a description", external, signup.Form{UserType: "other"}},
 		{"alumni with a description", external, signup.Form{UserType: "chula_alumni", UserTypeOther: &note}},
 	}

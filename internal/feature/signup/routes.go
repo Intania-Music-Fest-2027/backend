@@ -19,7 +19,7 @@ type signupInput struct {
 		Phone         string  `json:"phone" pattern:"^0[0-9]{9}$" patternDescription:"10 digits starting with 0"`
 		Gender        string  `json:"gender" enum:"male,female,lgbtq,unspecified"`
 		EngGroup      *string `json:"engGroup,omitempty" doc:"Required for Engineering students, not allowed for anyone else. A to T or Dog"`
-		UserType      string  `json:"userType,omitempty" enum:"chula_alumni,other" doc:"Required for non-Chula Google accounts, not allowed for Chula accounts"`
+		UserType      string  `json:"userType,omitempty" enum:"chula_staff,chula_alumni,other" doc:"Required for every account except @student.chula.ac.th, not allowed for students"`
 		UserTypeOther *string `json:"userTypeOther,omitempty" minLength:"1" maxLength:"100" pattern:"^\\S(.*\\S)?$" patternDescription:"no leading or trailing spaces" doc:"Required when userType is other"`
 		PDPAConsent   bool    `json:"pdpaConsent" doc:"Must be true"`
 	}

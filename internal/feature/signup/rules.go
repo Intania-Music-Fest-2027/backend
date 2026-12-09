@@ -61,21 +61,17 @@ func Decide(id auth.Identity, open OpenRounds, f Form) (Decision, error) {
 }
 
 func userTypeOf(id auth.Identity, f Form) (string, error) {
-	if id.Kind != auth.KindExternal {
+	if id.Kind == auth.KindStudent {
 		if f.UserType != "" {
-			return "", invalid("Send userType only when signing in with a non-Chula account.")
+			return "", invalid("Send userType only when signing in without a Chula student account.")
 		}
-		switch {
-		case id.IsEng():
+		if id.IsEng() {
 			return typeEngStudent, nil
-		case id.Kind == auth.KindStudent:
-			return typeChulaStudent, nil
-		default:
-			return typeChulaStaff, nil
 		}
+		return typeChulaStudent, nil
 	}
-	if f.UserType != typeChulaAlumni && f.UserType != typeOther {
-		return "", invalid("Choose chula_alumni or other as userType.")
+	if f.UserType != typeChulaStaff && f.UserType != typeChulaAlumni && f.UserType != typeOther {
+		return "", invalid("Choose chula_staff, chula_alumni or other as userType.")
 	}
 	return f.UserType, nil
 }
