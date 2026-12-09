@@ -13,7 +13,7 @@ func TestLoadFrom_Defaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if cfg.Env != "dev" || cfg.Port != 8080 || len(cfg.CORSOrigins) != 0 || cfg.IsProd() {
+	if cfg.Env != "dev" || cfg.Port != 8080 || len(cfg.CORSOrigins) != 0 || cfg.IsProd() || cfg.FrontendURL != "http://localhost:3000" {
 		t.Errorf("wrong defaults: %+v", cfg)
 	}
 }
@@ -40,6 +40,39 @@ func TestLoadFrom_Invalid(t *testing.T) {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error should mention %s: %v", want, err)
 		}
+	}
+}
+
+func TestLoadFrom_FrontendURL(t *testing.T) {
+	t.Parallel()
+	cfg, err := config.LoadFrom(env(map[string]string{
+		"DATABASE_URL": "postgres://x",
+		"FRONTEND_URL": "https://imf.example/",
+	}))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.FrontendURL != "https://imf.example" {
+		t.Errorf("FrontendURL = %q, want the trailing slash trimmed", cfg.FrontendURL)
+	}
+}
+
+func TestLoadFrom_FrontendURLErrors(t *testing.T) {
+	t.Parallel()
+	cases := map[string]map[string]string{
+		"missing in prod": {"APP_ENV": "prod", "DATABASE_URL": "postgres://x"},
+		"not a web URL":   {"DATABASE_URL": "postgres://x", "FRONTEND_URL": "imf.example"},
+		"has a query":     {"DATABASE_URL": "postgres://x", "FRONTEND_URL": "https://imf.example/?a=1"},
+		"has a fragment":  {"DATABASE_URL": "postgres://x", "FRONTEND_URL": "https://imf.example/#top"},
+	}
+	for name, vars := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, err := config.LoadFrom(env(vars))
+			if err == nil || !strings.Contains(err.Error(), "FRONTEND_URL") {
+				t.Errorf("want an error naming FRONTEND_URL, got %v", err)
+			}
+		})
 	}
 }
 
