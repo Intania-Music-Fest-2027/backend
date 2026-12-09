@@ -113,14 +113,6 @@ func TestDecide_InvalidForm(t *testing.T) {
 	}
 }
 
-func assertCode(t *testing.T, err error, want apierr.Code) {
-	t.Helper()
-	var p *apierr.Problem
-	if !errors.As(err, &p) || p.Code != want {
-		t.Errorf("error %v, want %s", err, want)
-	}
-}
-
 func TestSuggestedUserType(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -142,5 +134,13 @@ func TestSuggestedUserType(t *testing.T) {
 				t.Errorf("SuggestedUserType = %q, %v, want %q, %v", gotType, gotCanPick, tt.wantType, tt.wantCanPick)
 			}
 		})
+	}
+}
+
+func assertCode(t *testing.T, err error, want apierr.Code) {
+	t.Helper()
+	var p *apierr.Problem
+	if !errors.As(err, &p) || p.Code != want {
+		t.Errorf("error %v, want %s", err, want)
 	}
 }
