@@ -11,6 +11,7 @@ import (
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/apierr"
 )
 
+// TODO: confirm these paths with the frontend team. The frontend has no pages yet, and invite links use /web/register.
 const (
 	frontendHomePath   = "/"
 	frontendSignupPath = "/register"
