@@ -99,7 +99,7 @@ func (s *Server) LoginAs(t testing.TB, email string) {
 		claims.HostedDomain = domain
 	}
 	resp := s.GoogleLogin(t, claims)
-	if resp.StatusCode != http.StatusFound {
-		t.Fatalf("login as user: status %d", resp.StatusCode)
+	if loc := resp.Header.Get("Location"); resp.StatusCode != http.StatusFound || loc != FrontendURL+"/" {
+		t.Fatalf("login as user: status %d, redirect to %q. Seed the user first", resp.StatusCode, loc)
 	}
 }

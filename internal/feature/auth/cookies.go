@@ -60,27 +60,29 @@ func (s *Service) SessionCookie(userID uuid.UUID) http.Cookie {
 }
 
 func (s *Service) ClearSessionCookie() http.Cookie {
-	return s.cookie(sessionCookie, "/", "", -1)
+	return s.clearCookie(sessionCookie, "/")
 }
 
 func (s *Service) ClearPendingCookie() http.Cookie {
-	return s.cookie(pendingCookie, "/", "", -1)
+	return s.clearCookie(pendingCookie, "/")
 }
 
 func (s *Service) clearOAuthCookie() http.Cookie {
-	return s.cookie(oauthCookie, oauthPath, "", -1)
+	return s.clearCookie(oauthCookie, oauthPath)
 }
 
 func (s *Service) cookie(name, path, value string, ttl time.Duration) http.Cookie {
-	maxAge := int(ttl / time.Second)
-	if ttl < 0 {
-		maxAge = -1
-	}
+	c := s.clearCookie(name, path)
+	c.Value = value
+	c.MaxAge = int(ttl.Seconds())
+	return c
+}
+
+func (s *Service) clearCookie(name, path string) http.Cookie {
 	return http.Cookie{
 		Name:     name,
-		Value:    value,
 		Path:     path,
-		MaxAge:   maxAge,
+		MaxAge:   -1,
 		HttpOnly: true,
 		Secure:   s.secure,
 		SameSite: http.SameSiteLaxMode,

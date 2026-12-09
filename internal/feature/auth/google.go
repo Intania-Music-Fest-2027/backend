@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
@@ -13,6 +15,7 @@ import (
 const (
 	googleIssuer  = "https://accounts.google.com"
 	googleJWKSURL = "https://www.googleapis.com/oauth2/v3/certs"
+	googleTimeout = 10 * time.Second
 )
 
 type OIDC interface {
@@ -42,10 +45,12 @@ type GoogleConfig struct {
 type Google struct {
 	oauth    *oauth2.Config
 	verifier *oidc.IDTokenVerifier
+	client   *http.Client
 }
 
 func NewGoogle(ctx context.Context, cfg GoogleConfig) *Google {
-	keys := oidc.NewRemoteKeySet(ctx, googleJWKSURL)
+	client := &http.Client{Timeout: googleTimeout}
+	keys := oidc.NewRemoteKeySet(oidc.ClientContext(ctx, client), googleJWKSURL)
 	return &Google{
 		oauth: &oauth2.Config{
 			ClientID:     cfg.ClientID,
@@ -55,6 +60,7 @@ func NewGoogle(ctx context.Context, cfg GoogleConfig) *Google {
 			Scopes:       []string{oidc.ScopeOpenID, "email"},
 		},
 		verifier: oidc.NewVerifier(googleIssuer, keys, &oidc.Config{ClientID: cfg.ClientID}),
+		client:   client,
 	}
 }
 
@@ -71,7 +77,7 @@ func (g *Google) AuthCodeURL(a AuthRequest) string {
 }
 
 func (g *Google) Exchange(ctx context.Context, code string, a AuthRequest) (Claims, error) {
-	token, err := g.oauth.Exchange(ctx, code, oauth2.VerifierOption(a.Verifier))
+	token, err := g.oauth.Exchange(context.WithValue(ctx, oauth2.HTTPClient, g.client), code, oauth2.VerifierOption(a.Verifier))
 	if err != nil {
 		return Claims{}, fmt.Errorf("exchange code: %w", err)
 	}

@@ -67,8 +67,7 @@ func (s *Service) FinishLogin(ctx context.Context, oauthToken, state, code strin
 	}
 	claims, err := s.oidc.Exchange(ctx, code, AuthRequest{State: parts[0], Nonce: parts[1], Verifier: parts[2]})
 	if err != nil {
-		slog.WarnContext(ctx, "google_exchange_failed", "error", err)
-		return http.Cookie{}, false, loginFailed(ctx, "google_exchange_failed")
+		return http.Cookie{}, false, loginFailed(ctx, "google_exchange_failed", "error", err)
 	}
 	if claims.Email == "" || !claims.EmailVerified {
 		return http.Cookie{}, false, loginFailed(ctx, "email_not_verified")
@@ -106,7 +105,7 @@ func (s *Service) pendingEmail(token string) (string, bool) {
 	return s.signer.verify(purposePending, token, time.Now())
 }
 
-func loginFailed(ctx context.Context, reason string) error {
-	slog.WarnContext(ctx, "login_failed", "reason", reason)
+func loginFailed(ctx context.Context, reason string, attrs ...any) error {
+	slog.WarnContext(ctx, "login_failed", append([]any{"reason", reason}, attrs...)...)
 	return apierr.New(apierr.CodeLoginFailed, "Google sign-in failed. Please try again.")
 }
