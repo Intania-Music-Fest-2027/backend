@@ -141,6 +141,9 @@ func TestCallback_NewUserGoesToSignup(t *testing.T) {
 	if c := resp.Cookie("imf_signup"); c == nil || c.Value == "" || !c.HttpOnly {
 		t.Errorf("signup cookie %+v", c)
 	}
+	if me := s.Do(t, http.MethodGet, "/api/v1/me", nil); me.StatusCode != http.StatusUnauthorized {
+		t.Errorf("GET /me status %d, want 401 before sign-up", me.StatusCode)
+	}
 }
 
 func TestCallback_KnownUserSignsIn(t *testing.T) {
@@ -151,6 +154,30 @@ func TestCallback_KnownUserSignsIn(t *testing.T) {
 	assertRedirect(t, resp, apptest.FrontendURL+"/")
 	if c := resp.Cookie("imf_session"); c == nil || c.Value == "" || !c.HttpOnly || c.MaxAge != 7*24*60*60 {
 		t.Errorf("session cookie %+v", c)
+	}
+	if me := s.Do(t, http.MethodGet, "/api/v1/me", nil); me.StatusCode != http.StatusOK {
+		t.Errorf("GET /me status %d, body %s", me.StatusCode, me.Body)
+	}
+}
+
+func TestSession_TamperedCookieIsIgnored(t *testing.T) {
+	t.Parallel()
+	s := apptest.NewServer(t)
+	s.SeedUser(t, "someone@gmail.com")
+	s.LoginAs(t, "someone@gmail.com")
+	u, err := url.Parse(s.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range s.Client.Jar.Cookies(u) {
+		if c.Name == "imf_session" {
+			c.Value = "x" + c.Value
+			s.Client.Jar.SetCookies(u, []*http.Cookie{c})
+		}
+	}
+	resp := s.Do(t, http.MethodGet, "/api/v1/me", nil)
+	if resp.StatusCode != http.StatusUnauthorized || resp.Code(t) != "UNAUTHORIZED" {
+		t.Errorf("status %d, body %s", resp.StatusCode, resp.Body)
 	}
 }
 
@@ -165,6 +192,9 @@ func TestLogout(t *testing.T) {
 	}
 	if c := resp.Cookie("imf_session"); c == nil || c.MaxAge >= 0 {
 		t.Errorf("session cookie %+v, want it cleared", c)
+	}
+	if me := s.Do(t, http.MethodGet, "/api/v1/me", nil); me.StatusCode != http.StatusUnauthorized {
+		t.Errorf("GET /me status %d after logout, want 401", me.StatusCode)
 	}
 }
 

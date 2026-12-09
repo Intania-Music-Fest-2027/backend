@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/auth"
+	"github.com/Intania-Music-Fest-2027/backend/internal/feature/me"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/rank"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/settings"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/apierr"
@@ -63,6 +64,7 @@ func apiConfig(cfg config.Config) huma.Config {
 
 func registerRoutes(cfg config.Config, v1, admin huma.API, deps Deps, authSvc *auth.Service) {
 	auth.Register(v1, authSvc, cfg.FrontendURL)
+	me.Register(v1, me.NewService(deps.Pool))
 	settingsSvc := settings.NewService(deps.Pool)
 	rankSvc := rank.NewService(deps.Pool, settingsSvc)
 	rank.Register(v1, rankSvc)
