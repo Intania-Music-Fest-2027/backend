@@ -99,7 +99,7 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		}
 	}
 	if cfg.GoogleRedirectURL == "" && cfg.Env != EnvProd {
-		cfg.GoogleRedirectURL = "http://localhost:" + port + "/api/v1/auth/google/callback"
+		cfg.GoogleRedirectURL = "http://localhost:" + port + "/api/v1/auth/callback/google"
 	}
 
 	if len(problems) > 0 {

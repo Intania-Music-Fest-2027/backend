@@ -39,7 +39,7 @@ Set these in the GitHub environments `dev` and `prod`.
 | `CORS_ORIGINS` | var | deploy | Frontend origins, comma separated |
 | `FRONTEND_URL` | var | deploy | Frontend base URL, used to build invite links and sign-in redirects. Required in prod |
 | `GOOGLE_CLIENT_ID` | var | deploy | Google OAuth client id. Required in prod |
-| `GOOGLE_REDIRECT_URL` | var | deploy | `https://<api host>/api/v1/auth/google/callback`. Must be listed in the Google OAuth client. Required in prod |
+| `GOOGLE_REDIRECT_URL` | var | deploy | `https://<api host>/api/v1/auth/callback/google`. Must be listed in the Google OAuth client. Required in prod |
 | `CLOUD_RUN_MIN_INSTANCES` | var, optional | deploy | Default: dev `0`, prod `0` |
 | `CLOUD_RUN_MAX_INSTANCES` | var, optional | deploy | Default: dev `1`, prod `3` |
 | `CLOUD_RUN_MEMORY` | var, optional | deploy | Default: dev uses the Cloud Run default, prod `512Mi` |

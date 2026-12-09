@@ -85,7 +85,7 @@ func TestLoadFrom_AuthDevDefaults(t *testing.T) {
 	if len(cfg.SessionSecret) < 32 {
 		t.Errorf("dev SessionSecret %q is shorter than 32", cfg.SessionSecret)
 	}
-	if cfg.GoogleRedirectURL != "http://localhost:9000/api/v1/auth/google/callback" {
+	if cfg.GoogleRedirectURL != "http://localhost:9000/api/v1/auth/callback/google" {
 		t.Errorf("GoogleRedirectURL = %q", cfg.GoogleRedirectURL)
 	}
 }

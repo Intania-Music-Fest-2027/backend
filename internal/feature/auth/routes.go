@@ -53,7 +53,7 @@ func Register(v1 huma.API, svc *Service, frontendURL string) {
 	huma.Register(v1, huma.Operation{
 		OperationID: "auth-google-callback",
 		Method:      http.MethodGet,
-		Path:        "/auth/google/callback",
+		Path:        "/auth/callback/google",
 		Summary:     "Finish Google sign-in",
 		Description: "Google redirects here. A known user gets a session cookie and is sent to the home page. " +
 			"A new user gets a sign-up cookie (30 minutes) and is sent to " + frontendSignupPath + ". " +

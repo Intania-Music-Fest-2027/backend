@@ -27,7 +27,7 @@ func TestLogin_RedirectsToGoogle(t *testing.T) {
 		t.Errorf("location %s, want a state and no hd", loc)
 	}
 	c := resp.Cookie("imf_oauth")
-	if c == nil || !c.HttpOnly || c.Path != "/api/v1/auth/google" || c.SameSite != http.SameSiteLaxMode {
+	if c == nil || !c.HttpOnly || c.Path != "/api/v1/auth" || c.SameSite != http.SameSiteLaxMode {
 		t.Errorf("oauth cookie %+v", c)
 	}
 }
@@ -89,7 +89,7 @@ func TestCallback_StateMismatch(t *testing.T) {
 	s := apptest.NewServer(t)
 	state := s.StartGoogleLogin(t, "other")
 	q := url.Values{"code": {s.OIDC.Grant(t, state, verified("someone@gmail.com"))}, "state": {"forged-state"}}
-	resp := s.Do(t, http.MethodGet, "/api/v1/auth/google/callback?"+q.Encode(), nil)
+	resp := s.Do(t, http.MethodGet, "/api/v1/auth/callback/google?"+q.Encode(), nil)
 	assertRedirect(t, resp, loginFailed)
 }
 
@@ -106,7 +106,7 @@ func TestCallback_UserCancelledAtGoogle(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
 	state := s.StartGoogleLogin(t, "other")
-	resp := s.Do(t, http.MethodGet, "/api/v1/auth/google/callback?error=access_denied&state="+url.QueryEscape(state), nil)
+	resp := s.Do(t, http.MethodGet, "/api/v1/auth/callback/google?error=access_denied&state="+url.QueryEscape(state), nil)
 	assertRedirect(t, resp, loginFailed)
 }
 
@@ -115,7 +115,7 @@ func TestCallback_GoogleRejectsCode(t *testing.T) {
 	s := apptest.NewServer(t)
 	state := s.StartGoogleLogin(t, "other")
 	q := url.Values{"code": {"not-issued"}, "state": {state}}
-	resp := s.Do(t, http.MethodGet, "/api/v1/auth/google/callback?"+q.Encode(), nil)
+	resp := s.Do(t, http.MethodGet, "/api/v1/auth/callback/google?"+q.Encode(), nil)
 	assertRedirect(t, resp, loginFailed)
 }
 
