@@ -24,8 +24,8 @@ const (
 	CodeNotReady           Code = "NOT_READY"
 	CodePayloadTooLarge    Code = "PAYLOAD_TOO_LARGE"
 	CodeRankClosed         Code = "RANK_CLOSED"
-	CodeRegistrationClosed Code = "REGISTRATION_CLOSED"
 	CodeRateLimited        Code = "RATE_LIMITED"
+	CodeRegistrationClosed Code = "REGISTRATION_CLOSED"
 	CodeStudentIDInvalid   Code = "STUDENT_ID_INVALID"
 	CodeUnauthorized       Code = "UNAUTHORIZED"
 	CodeUnavailable        Code = "UNAVAILABLE"
@@ -49,8 +49,8 @@ var registry = map[Code]codeInfo{
 	CodeNotReady:           {Status: http.StatusServiceUnavailable, Description: "The server is running but a dependency, such as the database, is not reachable."},
 	CodePayloadTooLarge:    {Status: http.StatusRequestEntityTooLarge, Description: "The request body is larger than the limit."},
 	CodeRankClosed:         {Status: http.StatusForbidden, Description: "The group rank page is closed."},
-	CodeRegistrationClosed: {Status: http.StatusForbidden, Description: "Registration is not open for this kind of account right now."},
 	CodeRateLimited:        {Status: http.StatusTooManyRequests, Description: "Too many requests. Try again later."},
+	CodeRegistrationClosed: {Status: http.StatusForbidden, Description: "Registration is not open for this kind of account right now."},
 	CodeStudentIDInvalid:   {Status: http.StatusForbidden, Description: "The Chula student email does not hold a valid student ID."},
 	CodeUnauthorized:       {Status: http.StatusUnauthorized, Description: "The caller is not signed in."},
 	CodeUnavailable:        {Status: http.StatusServiceUnavailable, Description: "The service is temporarily unavailable."},
