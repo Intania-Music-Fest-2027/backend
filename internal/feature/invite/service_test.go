@@ -52,13 +52,44 @@ func TestApply_EngInviterGivesEngRates(t *testing.T) {
 	if got := invitedBy(t, pool, invitee.ID); got == nil || *got != inviter.ID {
 		t.Errorf("invited_by = %v, want %s", got, inviter.ID)
 	}
-	if engGranted(t, pool, invitee.ID) {
-		t.Error("eng_granted must not change")
-	}
 	wantPoints(t, pool, []pointRow{
 		{UserID: inviter.ID, Amount: 2, Source: "inviter", RefID: invitee.ID},
 		{UserID: invitee.ID, Amount: 2, Source: "invitee", RefID: inviter.ID},
 	})
+}
+
+func TestApply_LeavesEngGrantedUnchanged(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name         string
+		engInviter   bool
+		startGranted bool
+	}{
+		{"eng inviter, not granted", true, false},
+		{"eng inviter, already granted", true, true},
+		{"other inviter, not granted", false, false},
+		{"other inviter, already granted", false, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			svc, pool := newService(t)
+			inviter := insertUser(t, pool, 1, c.engInviter)
+			me := insertUser(t, pool, 2, false)
+			if c.startGranted {
+				if _, err := pool.Exec(context.Background(), `UPDATE users SET eng_granted = true WHERE id = $1`, me.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			if _, err := apply(svc, pool, me.ID, inviter.Code); err != nil {
+				t.Fatalf("apply: %v", err)
+			}
+			if got := engGranted(t, pool, me.ID); got != c.startGranted {
+				t.Errorf("eng_granted = %v, want %v", got, c.startGranted)
+			}
+		})
+	}
 }
 
 func TestApply_OtherInviterGivesOtherRates(t *testing.T) {
@@ -390,15 +421,6 @@ func invitedBy(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) *uuid.UUID {
 	return got
 }
 
-func engGranted(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) bool {
-	t.Helper()
-	var got bool
-	if err := pool.QueryRow(context.Background(), `SELECT eng_granted FROM users WHERE id = $1`, id).Scan(&got); err != nil {
-		t.Fatalf("read eng_granted: %v", err)
-	}
-	return got
-}
-
 func wantPoints(t *testing.T, pool *pgxpool.Pool, want []pointRow) {
 	t.Helper()
 	rows, err := pool.Query(context.Background(), `
@@ -432,6 +454,15 @@ ORDER BY point_transactions.source`)
 			t.Errorf("point row %d = %+v, want %+v", i, got[i], want[i])
 		}
 	}
+}
+
+func engGranted(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) bool {
+	t.Helper()
+	var got bool
+	if err := pool.QueryRow(context.Background(), `SELECT eng_granted FROM users WHERE id = $1`, id).Scan(&got); err != nil {
+		t.Fatalf("read eng_granted: %v", err)
+	}
+	return got
 }
 
 func setRates(t *testing.T, pool *pgxpool.Pool, set string) {
