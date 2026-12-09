@@ -11,9 +11,11 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Intania-Music-Fest-2027/backend/internal/feature/dashboard"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/rank"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/settings"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/apierr"
+	"github.com/Intania-Music-Fest-2027/backend/internal/infra/clock"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/config"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/httpx"
 )
@@ -21,10 +23,14 @@ import (
 type Deps struct {
 	Pool   *pgxpool.Pool
 	Logger *slog.Logger
+	Clock  clock.Clock
 }
 
 func New(cfg config.Config, deps Deps) http.Handler {
 	apierr.Install()
+	if deps.Clock == nil {
+		deps.Clock = clock.System{}
+	}
 
 	r := chi.NewRouter()
 	r.Use(httpx.Logger(deps.Logger))
@@ -61,6 +67,8 @@ func registerRoutes(v1, admin huma.API, deps Deps) {
 	settingsSvc := settings.NewService(deps.Pool)
 	rankSvc := rank.NewService(deps.Pool, settingsSvc)
 	rank.Register(v1, rankSvc)
+	dashboardSvc := dashboard.NewService(deps.Pool, deps.Clock)
+	dashboard.Register(admin, dashboardSvc)
 }
 
 type healthOutput struct {

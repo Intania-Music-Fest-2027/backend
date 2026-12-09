@@ -23,7 +23,7 @@ db/seeds/                   dev seed .sql files, run by make seed (localhost onl
 db/queries/                 sqlc .sql files, one per module
 internal/app/               app.New: router, middleware, Huma API, /healthz, /readyz, route groups
 internal/db/                sqlc output
-internal/infra/             config, apierr, httpx, pgx, logging
+internal/infra/             config, apierr, httpx, pgx, logging, clock
 internal/apptest/           test database and test server
 internal/feature/<module>/  one package per feature, created only when the feature is built
 ```
@@ -47,6 +47,7 @@ Each feature is one package, `internal/feature/<module>/`. Create it only when y
   - bottom: points, settings
   - middle: invite, rewards, codes, activities, rank, me, auth
   - top: signup, participants, dashboard, roles, attendance, ticket
+- Services that need the current time take a `clock.Clock` (`internal/infra/clock`) from `app.Deps`. `main` passes `clock.System{}`. `app.New` defaults a nil `Clock` to `clock.System{}`. Tests set a fixed time with `apptest.WithNow`. Only a service reads the clock. It passes the time to `rules.go`.
 - `main` and `internal/app` wire services with constructors. No globals for services.
 - Routes go under `/api/v1`. Admin routes go under `/api/v1/admin`. `/healthz` and `/readyz` are at the root.
 
@@ -54,7 +55,6 @@ Each feature is one package, `internal/feature/<module>/`. Create it only when y
 
 Add these with the first module that needs them:
 
-- a `Clock` interface, with a fake for tests
 - Postgres `23505` (unique violation) mapping
 - a transaction helper
 - a template test database, if tests get slow

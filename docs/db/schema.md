@@ -224,6 +224,13 @@ Everyone who has signed up, including staff and admins. A row is created only wh
 
 **Group Rank** (`GET /api/v1/rank/groups`, public) counts `users` rows per `eng_group`. It always lists the 21 groups in this order: `A` to `T`, then `Dog`. A group with no users has 0 members. An `eng_group` value that is not in this list is ignored. The list is sorted by members, highest first. Groups with the same members share a rank with RANK semantics (1, 2, 2, 4). Inside a tie, the list order is kept. The endpoint returns `403 RANK_CLOSED` while `site_settings.group_rank_page_open` is off.
 
+**Dashboard** (`GET /api/v1/admin/dashboard`) counts only `users.role = 'user'`. Staff and admins are left out of every number. A user with `invited_by` set counts as invited even if the inviter is staff or an admin. All numbers are raw counts and come from one read-only `REPEATABLE READ` transaction, so they share one snapshot. `target` is `site_settings.registration_target`.
+- `by_gender`: always `male`, `female`, `lgbtq`, `unspecified`, in this order, 0 when empty. Another `gender` value is ignored.
+- `by_year`: the `year` as a string, ascending by number, only years that exist. Then `none` (year IS NULL), always present.
+- `by_faculty`: the 2-char `faculty` code, ascending. Then `none` (faculty IS NULL), always present. Names are mapped by the frontend.
+- `daily`: sign-ups per `Asia/Bangkok` day, from the Bangkok date of the first counted sign-up to today in Bangkok, zero-filled, ascending. Empty when there are no counted users. If a counted sign-up is dated after today, the range ends on that day, so no count is lost.
+- Admin auth is not enforced yet (see the `TODO:` on the operation).
+
 ### point_transactions
 
 The points ledger. One row per point change; a user's balance is `SUM(amount)`. Rows are never updated or deleted.
@@ -389,5 +396,5 @@ A single row (`CHECK (id = 1)`) holding every admin switch and number. The migra
 | `food_ticket_open` | false | Staff can scan food-ticket pickup |
 | `event_entry_open` | false | Staff can scan event entry |
 | `scan_open` | false | Staff can scan at activities |
-| `registration_target` | 12000 | Sign-up target shown on the dashboard |
+| `registration_target` | 12000 | Sign-up target. Returned as `target` by `GET /api/v1/admin/dashboard` |
 | `updated_at` | now() | Last change |
