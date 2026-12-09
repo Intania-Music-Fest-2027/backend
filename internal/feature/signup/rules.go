@@ -1,0 +1,121 @@
+package signup
+
+import (
+	"slices"
+
+	"github.com/Intania-Music-Fest-2027/backend/internal/feature/auth"
+	"github.com/Intania-Music-Fest-2027/backend/internal/feature/rank"
+	"github.com/Intania-Music-Fest-2027/backend/internal/infra/apierr"
+)
+
+const (
+	typeEngStudent   = "eng_student"
+	typeChulaStudent = "chula_student"
+	typeChulaStaff   = "chula_staff"
+	typeChulaAlumni  = "chula_alumni"
+	typeOther        = "other"
+
+	roundEng      = "eng"
+	roundChula    = "chula"
+	roundExternal = "external"
+)
+
+type OpenRounds struct {
+	Eng      bool
+	Chula    bool
+	External bool
+}
+
+type Form struct {
+	UserType      string
+	UserTypeOther *string
+	EngGroup      *string
+}
+
+type Decision struct {
+	UserType string
+	Round    string
+}
+
+func Decide(id auth.Identity, open OpenRounds, f Form) (Decision, error) {
+	userType, err := userTypeOf(id, f)
+	if err != nil {
+		return Decision{}, err
+	}
+	if (f.UserTypeOther != nil) != (userType == typeOther) {
+		return Decision{}, invalid("Send userTypeOther only when userType is other.")
+	}
+	if userType == typeEngStudent {
+		if f.EngGroup == nil || !slices.Contains(rank.EngGroups, *f.EngGroup) {
+			return Decision{}, invalid("Choose an Engineering group from A to T or Dog.")
+		}
+	} else if f.EngGroup != nil {
+		return Decision{}, invalid("Only Engineering students have an Engineering group.")
+	}
+
+	round, ok := roundFor(userType, currentRound(open))
+	if !ok {
+		return Decision{}, apierr.New(apierr.CodeRegistrationClosed, "Registration is not open for your account yet.")
+	}
+	return Decision{UserType: userType, Round: round}, nil
+}
+
+func userTypeOf(id auth.Identity, f Form) (string, error) {
+	if id.Kind != auth.KindExternal {
+		if f.UserType != "" {
+			return "", invalid("Send userType only when signing in with a non-Chula account.")
+		}
+		switch {
+		case id.IsEng():
+			return typeEngStudent, nil
+		case id.Kind == auth.KindStudent:
+			return typeChulaStudent, nil
+		default:
+			return typeChulaStaff, nil
+		}
+	}
+	if f.UserType != typeChulaAlumni && f.UserType != typeOther {
+		return "", invalid("Choose chula_alumni or other as userType.")
+	}
+	return f.UserType, nil
+}
+
+func currentRound(open OpenRounds) string {
+	switch {
+	case open.Chula && open.External:
+		return roundExternal
+	case open.Chula:
+		return roundChula
+	case open.Eng:
+		return roundEng
+	default:
+		return ""
+	}
+}
+
+func roundFor(userType, current string) (string, bool) {
+	switch userType {
+	case typeEngStudent:
+		if current == roundExternal {
+			return roundChula, true
+		}
+		return current, current != ""
+	case typeChulaStudent:
+		if current == roundChula || current == roundExternal {
+			return roundChula, true
+		}
+	case typeChulaStaff:
+		if current == roundChula || current == roundExternal {
+			return current, true
+		}
+	default:
+		if current == roundExternal {
+			return roundExternal, true
+		}
+	}
+	return "", false
+}
+
+func invalid(detail string) error {
+	return apierr.New(apierr.CodeValidationFailed, detail)
+}
