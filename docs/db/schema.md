@@ -196,14 +196,16 @@ Everyone who has signed up, including staff and admins. A row is created only wh
 | `gender` | text | `male` / `female` / `lgbtq` / `unspecified`, validated by the backend |
 | `eng_group` | text | Engineering group: `A`–`T` and `Dog` (21 groups), validated by the backend. Only for `eng_student` |
 | `invite_code` | char(6) UK | This user's own invite code: 6 chars `0-9A-Z`, upper-case, validated by the backend. Generated without look-alike characters (`0 O 1 I L`) |
-| `invited_by` | uuid FK → users | Whose invite code this user entered on the sign-up form. Only set at sign-up (or by an admin). **on delete: set null** |
+| `invited_by` | uuid FK → users | Whose invite code this user entered, on the sign-up form or later. Set once and never changed by the invite flow (an admin may change it). **on delete: set null** |
 | `eng_granted` | boolean | Admin manually granted ENG reward access |
 | `round` | registration_round | Which registration round they came in through |
 | `role` | role | Back-office permission level, default `user` |
 | `created_at` | timestamptz | Signed up at |
 | `updated_at` | timestamptz | Last profile edit |
 
-**Invite codes** are always on (no switch). A user enters at most one invite code, only on the sign-up form. One person's code can be used by any number of people, and both sides get points (`eng_*_points` if the inviter is an `eng_student`, otherwise `other_*_points`). Admin codes (`codes`) are separate and can be limited with `max_users`.
+**Invite codes** are always on (no switch). A user enters at most one invite code in their lifetime, on the sign-up form or any time after. One person's code can be used by any number of people, and both sides get points (`eng_*_points` if the inviter is an `eng_student`, otherwise `other_*_points`). Admin codes (`codes`) are separate and can be limited with `max_users`.
+
+**Invite flow** (`internal/feature/invite`). Codes are generated from `23456789ABCDEFGHJKMNPQRSTUVWXYZ` (no look-alikes). Input is trimmed and upper-cased, then must be 6 chars `0-9A-Z`. Applying a code runs in one transaction: lock the invitee row (`FOR NO KEY UPDATE`, so two users redeeming each other's codes don't deadlock on the foreign-key checks), reject `ALREADY_INVITED` (409) / `INVITE_NOT_FOUND` (404) / `SELF_INVITE` (400), read the rates from `site_settings` at that moment, set `invited_by` only while it is NULL, then write one `inviter` row and one `invitee` row in `point_transactions` (`created_by` NULL). A rate of 0 writes no row, because `amount <> 0`. `eng_granted` is never touched. `GET /api/v1/invite/{code}` (public) returns 200 `{ valid, inviterNickname }` for known and unknown codes alike, so it can't be used to find which codes exist.
 
 **ENG reward access** isn't a column. A user has it if any of these is true:
 - `user_type = eng_student`

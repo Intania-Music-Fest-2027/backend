@@ -37,6 +37,7 @@ Set these in the GitHub environments `dev` and `prod`.
 | `CLOUD_SQL_CONNECTION_NAME` | var | deploy, migrate | `project:region:instance` |
 | `CLOUD_SQL_INSTANCE_NAME` | var | migrate | Instance name, for backups |
 | `CORS_ORIGINS` | var | deploy | Frontend origins, comma separated |
+| `FRONTEND_URL` | var | deploy | Frontend base URL, used to build invite links. Required in prod |
 | `CLOUD_RUN_MIN_INSTANCES` | var, optional | deploy | Default: dev `0`, prod `0` |
 | `CLOUD_RUN_MAX_INSTANCES` | var, optional | deploy | Default: dev `1`, prod `3` |
 | `CLOUD_RUN_MEMORY` | var, optional | deploy | Default: dev uses the Cloud Run default, prod `512Mi` |
