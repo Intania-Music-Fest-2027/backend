@@ -42,6 +42,7 @@ type Summary struct {
 	InviteCode      string
 	InviteLink      string
 	InvitedCount    int64
+	InvitePoints    int64
 	Invited         bool
 	InviterNickname *string
 }
@@ -152,6 +153,7 @@ func (s *Service) Summary(ctx context.Context, userID uuid.UUID) (Summary, error
 		InviteCode:      row.InviteCode,
 		InviteLink:      s.frontendURL + "/register?ref=" + row.InviteCode,
 		InvitedCount:    row.InvitedCount,
+		InvitePoints:    row.InvitePoints,
 		Invited:         row.InviterID != nil,
 		InviterNickname: row.InviterNickname,
 	}, nil

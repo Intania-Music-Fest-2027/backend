@@ -327,8 +327,8 @@ func TestSummary_NotInvited(t *testing.T) {
 	if got.InviteCode != me.Code || got.InviteLink != frontendURL+"/register?ref="+me.Code {
 		t.Errorf("code/link = %q %q", got.InviteCode, got.InviteLink)
 	}
-	if got.Invited || got.InviterNickname != nil || got.InvitedCount != 0 {
-		t.Errorf("summary = %+v, want not invited and 0 friends", got)
+	if got.Invited || got.InviterNickname != nil || got.InvitedCount != 0 || got.InvitePoints != 0 {
+		t.Errorf("summary = %+v, want not invited, 0 friends and 0 invite points", got)
 	}
 }
 
@@ -336,7 +336,7 @@ func TestSummary_InvitedWithFriends(t *testing.T) {
 	t.Parallel()
 	svc, pool := newService(t)
 	inviter := insertUser(t, pool, 1, false)
-	me := insertUser(t, pool, 2, false)
+	me := insertUser(t, pool, 2, true)
 	friendA := insertUser(t, pool, 3, false)
 	friendB := insertUser(t, pool, 4, false)
 	ctx := context.Background()
@@ -353,6 +353,9 @@ func TestSummary_InvitedWithFriends(t *testing.T) {
 	}
 	if got.InvitedCount != 2 {
 		t.Errorf("invited count = %d, want 2", got.InvitedCount)
+	}
+	if got.InvitePoints != 4 {
+		t.Errorf("invite points = %d, want 4 (2 friends at the eng rate, without my own invitee bonus)", got.InvitePoints)
 	}
 }
 
