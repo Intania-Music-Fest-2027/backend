@@ -108,23 +108,6 @@ func (s *Service) Apply(ctx context.Context, q *db.Queries, inviteeID uuid.UUID,
 	}, nil
 }
 
-func (s *Service) Redeem(ctx context.Context, userID uuid.UUID, rawCode string) (Result, error) {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return Result{}, fmt.Errorf("begin: %w", err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-
-	res, err := s.Apply(ctx, db.New(tx), userID, rawCode)
-	if err != nil {
-		return Result{}, err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return Result{}, fmt.Errorf("commit: %w", err)
-	}
-	return res, nil
-}
-
 func (s *Service) NewInviteCode(ctx context.Context, q *db.Queries) (string, error) {
 	for range newCodeAttempts {
 		code, err := newCode()

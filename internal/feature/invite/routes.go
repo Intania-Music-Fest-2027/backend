@@ -18,7 +18,7 @@ type previewOutput struct {
 	}
 }
 
-// TODO: register GET /me/invite (Service.Summary) and POST /me/invite (Service.Redeem) when the auth module exists
+// TODO: register GET /me/invite (Service.Summary) when the auth module exists
 func Register(v1 huma.API, svc *Service) {
 	huma.Register(v1, huma.Operation{
 		OperationID: "invite-preview",

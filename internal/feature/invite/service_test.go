@@ -33,15 +33,15 @@ type pointRow struct {
 	RefID  uuid.UUID
 }
 
-func TestRedeem_EngInviterGivesEngRates(t *testing.T) {
+func TestApply_EngInviterGivesEngRates(t *testing.T) {
 	t.Parallel()
 	svc, pool := newService(t)
 	inviter := insertUser(t, pool, 1, true)
 	invitee := insertUser(t, pool, 2, false)
 
-	res, err := svc.Redeem(context.Background(), invitee.ID, " "+strings.ToLower(inviter.Code)+" ")
+	res, err := apply(svc, pool, invitee.ID, " "+strings.ToLower(inviter.Code)+" ")
 	if err != nil {
-		t.Fatalf("redeem: %v", err)
+		t.Fatalf("apply: %v", err)
 	}
 	if res.InviterID != inviter.ID || res.InviterPoints != 2 || res.InviteePoints != 2 {
 		t.Errorf("result = %+v, want inviter %s with 2/2", res, inviter.ID)
@@ -61,15 +61,15 @@ func TestRedeem_EngInviterGivesEngRates(t *testing.T) {
 	})
 }
 
-func TestRedeem_OtherInviterGivesOtherRates(t *testing.T) {
+func TestApply_OtherInviterGivesOtherRates(t *testing.T) {
 	t.Parallel()
 	svc, pool := newService(t)
 	inviter := insertUser(t, pool, 1, false)
 	invitee := insertUser(t, pool, 2, true)
 
-	res, err := svc.Redeem(context.Background(), invitee.ID, inviter.Code)
+	res, err := apply(svc, pool, invitee.ID, inviter.Code)
 	if err != nil {
-		t.Fatalf("redeem: %v", err)
+		t.Fatalf("apply: %v", err)
 	}
 	if res.InviterPoints != 1 || res.InviteePoints != 1 {
 		t.Errorf("points = %d/%d, want 1/1", res.InviterPoints, res.InviteePoints)
@@ -80,38 +80,38 @@ func TestRedeem_OtherInviterGivesOtherRates(t *testing.T) {
 	})
 }
 
-func TestRedeem_ReadsRatesAtApplyTime(t *testing.T) {
+func TestApply_ReadsRatesAtApplyTime(t *testing.T) {
 	t.Parallel()
 	svc, pool := newService(t)
 	inviter := insertUser(t, pool, 1, false)
 	invitee := insertUser(t, pool, 2, false)
 	setRates(t, pool, "other_inviter_points = 7, other_invitee_points = 4")
 
-	res, err := svc.Redeem(context.Background(), invitee.ID, inviter.Code)
+	res, err := apply(svc, pool, invitee.ID, inviter.Code)
 	if err != nil {
-		t.Fatalf("redeem: %v", err)
+		t.Fatalf("apply: %v", err)
 	}
 	if res.InviterPoints != 7 || res.InviteePoints != 4 {
 		t.Errorf("points = %d/%d, want 7/4", res.InviterPoints, res.InviteePoints)
 	}
 }
 
-func TestRedeem_ZeroRateWritesNoRow(t *testing.T) {
+func TestApply_ZeroRateWritesNoRow(t *testing.T) {
 	t.Parallel()
 	svc, pool := newService(t)
 	inviter := insertUser(t, pool, 1, true)
 	invitee := insertUser(t, pool, 2, false)
 	setRates(t, pool, "eng_inviter_points = 0")
 
-	if _, err := svc.Redeem(context.Background(), invitee.ID, inviter.Code); err != nil {
-		t.Fatalf("redeem: %v", err)
+	if _, err := apply(svc, pool, invitee.ID, inviter.Code); err != nil {
+		t.Fatalf("apply: %v", err)
 	}
 	wantPoints(t, pool, []pointRow{
 		{UserID: invitee.ID, Amount: 2, Source: "invitee", RefID: inviter.ID},
 	})
 }
 
-func TestRedeem_Errors(t *testing.T) {
+func TestApply_Errors(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name    string
@@ -135,7 +135,7 @@ func TestRedeem_Errors(t *testing.T) {
 				caller = uuid.New()
 			}
 
-			_, err := svc.Redeem(context.Background(), caller, c.code(me, other))
+			_, err := apply(svc, pool, caller, c.code(me, other))
 			wantCode(t, err, c.want)
 			wantPoints(t, pool, nil)
 			if invitedBy(t, pool, me.ID) != nil {
@@ -145,17 +145,17 @@ func TestRedeem_Errors(t *testing.T) {
 	}
 }
 
-func TestRedeem_SecondTimeIsRejected(t *testing.T) {
+func TestApply_SecondTimeIsRejected(t *testing.T) {
 	t.Parallel()
 	svc, pool := newService(t)
 	first := insertUser(t, pool, 1, false)
 	second := insertUser(t, pool, 2, false)
 	me := insertUser(t, pool, 3, false)
 
-	if _, err := svc.Redeem(context.Background(), me.ID, first.Code); err != nil {
-		t.Fatalf("first redeem: %v", err)
+	if _, err := apply(svc, pool, me.ID, first.Code); err != nil {
+		t.Fatalf("first apply: %v", err)
 	}
-	_, err := svc.Redeem(context.Background(), me.ID, second.Code)
+	_, err := apply(svc, pool, me.ID, second.Code)
 	wantCode(t, err, apierr.CodeAlreadyInvited)
 
 	if got := invitedBy(t, pool, me.ID); got == nil || *got != first.ID {
@@ -166,7 +166,7 @@ func TestRedeem_SecondTimeIsRejected(t *testing.T) {
 	}
 }
 
-func TestRedeem_ConcurrentForSameUserOnlyOneWins(t *testing.T) {
+func TestApply_ConcurrentForSameUserOnlyOneWins(t *testing.T) {
 	t.Parallel()
 	svc, pool := newService(t)
 	const n = 10
@@ -180,7 +180,7 @@ func TestRedeem_ConcurrentForSameUserOnlyOneWins(t *testing.T) {
 	errs := make([]error, n)
 	for i := range n {
 		wg.Go(func() {
-			_, errs[i] = svc.Redeem(context.Background(), me.ID, inviters[i].Code)
+			_, errs[i] = apply(svc, pool, me.ID, inviters[i].Code)
 		})
 	}
 	wg.Wait()
@@ -309,9 +309,9 @@ func TestSummary_InvitedWithFriends(t *testing.T) {
 	friendA := insertUser(t, pool, 3, false)
 	friendB := insertUser(t, pool, 4, false)
 	ctx := context.Background()
-	redeem(t, svc, me.ID, inviter.Code)
-	redeem(t, svc, friendA.ID, me.Code)
-	redeem(t, svc, friendB.ID, me.Code)
+	mustApply(t, svc, pool, me.ID, inviter.Code)
+	mustApply(t, svc, pool, friendA.ID, me.Code)
+	mustApply(t, svc, pool, friendB.ID, me.Code)
 
 	got, err := svc.Summary(ctx, me.ID)
 	if err != nil {
@@ -365,6 +365,20 @@ RETURNING id`, email, nick, phone, code).Scan(&id)
 		t.Fatalf("insert user %d: %v", seq, err)
 	}
 	return user{ID: id, Code: code}
+}
+
+func apply(svc *invite.Service, pool *pgxpool.Pool, userID uuid.UUID, code string) (invite.Result, error) {
+	ctx := context.Background()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return invite.Result{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	res, err := svc.Apply(ctx, db.New(tx), userID, code)
+	if err != nil {
+		return invite.Result{}, err
+	}
+	return res, tx.Commit(ctx)
 }
 
 func invitedBy(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) *uuid.UUID {
@@ -447,9 +461,9 @@ func countPoints(t *testing.T, pool *pgxpool.Pool) int {
 	return n
 }
 
-func redeem(t *testing.T, svc *invite.Service, userID uuid.UUID, code string) {
+func mustApply(t *testing.T, svc *invite.Service, pool *pgxpool.Pool, userID uuid.UUID, code string) {
 	t.Helper()
-	if _, err := svc.Redeem(context.Background(), userID, code); err != nil {
-		t.Fatalf("redeem %s: %v", code, err)
+	if _, err := apply(svc, pool, userID, code); err != nil {
+		t.Fatalf("apply %s: %v", code, err)
 	}
 }
