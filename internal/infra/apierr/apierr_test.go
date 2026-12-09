@@ -37,6 +37,7 @@ var allCodes = []apierr.Code{
 	apierr.CodePayloadTooLarge,
 	apierr.CodeRankClosed,
 	apierr.CodeRateLimited,
+	apierr.CodeStudentIDInvalid,
 	apierr.CodeUnauthorized,
 	apierr.CodeUnavailable,
 	apierr.CodeValidationFailed,

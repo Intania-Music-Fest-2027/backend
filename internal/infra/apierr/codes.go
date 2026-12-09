@@ -23,6 +23,7 @@ const (
 	CodePayloadTooLarge  Code = "PAYLOAD_TOO_LARGE"
 	CodeRankClosed       Code = "RANK_CLOSED"
 	CodeRateLimited      Code = "RATE_LIMITED"
+	CodeStudentIDInvalid Code = "STUDENT_ID_INVALID"
 	CodeUnauthorized     Code = "UNAUTHORIZED"
 	CodeUnavailable      Code = "UNAVAILABLE"
 	CodeValidationFailed Code = "VALIDATION_FAILED"
@@ -44,6 +45,7 @@ var registry = map[Code]codeInfo{
 	CodePayloadTooLarge:  {Status: http.StatusRequestEntityTooLarge, Description: "The request body is larger than the limit."},
 	CodeRankClosed:       {Status: http.StatusForbidden, Description: "The group rank page is closed."},
 	CodeRateLimited:      {Status: http.StatusTooManyRequests, Description: "Too many requests. Try again later."},
+	CodeStudentIDInvalid: {Status: http.StatusForbidden, Description: "The Chula student email does not hold a valid student ID."},
 	CodeUnauthorized:     {Status: http.StatusUnauthorized, Description: "The caller is not signed in."},
 	CodeUnavailable:      {Status: http.StatusServiceUnavailable, Description: "The service is temporarily unavailable."},
 	CodeValidationFailed: {Status: http.StatusUnprocessableEntity, Description: "The request failed validation. See errors for each field."},
