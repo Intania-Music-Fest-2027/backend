@@ -324,7 +324,7 @@ func TestSummary_NotInvited(t *testing.T) {
 	if err != nil {
 		t.Fatalf("summary: %v", err)
 	}
-	if got.InviteCode != me.Code || got.InviteLink != frontendURL+"/register?ref="+me.Code {
+	if got.InviteCode != me.Code || got.InviteLink != frontendURL+"/web/register?ref="+me.Code {
 		t.Errorf("code/link = %q %q", got.InviteCode, got.InviteLink)
 	}
 	if got.Invited || got.InviterNickname != nil || got.InvitedCount != 0 || got.InvitePoints != 0 {

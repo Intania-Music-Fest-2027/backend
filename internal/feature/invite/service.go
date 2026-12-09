@@ -151,7 +151,7 @@ func (s *Service) Summary(ctx context.Context, userID uuid.UUID) (Summary, error
 	}
 	return Summary{
 		InviteCode:      row.InviteCode,
-		InviteLink:      s.frontendURL + "/register?ref=" + row.InviteCode,
+		InviteLink:      s.frontendURL + "/web/register?ref=" + row.InviteCode,
 		InvitedCount:    row.InvitedCount,
 		InvitePoints:    row.InvitePoints,
 		Invited:         row.InviterID != nil,
