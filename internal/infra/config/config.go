@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -18,6 +19,7 @@ type Config struct {
 	Port        int
 	DatabaseURL string
 	CORSOrigins []string
+	FrontendURL string
 }
 
 func (c Config) IsProd() bool { return c.Env == EnvProd }
@@ -49,6 +51,18 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	for _, o := range strings.Split(getenv("CORS_ORIGINS"), ",") {
 		if o = strings.TrimSpace(o); o != "" {
 			cfg.CORSOrigins = append(cfg.CORSOrigins, o)
+		}
+	}
+
+	cfg.FrontendURL = strings.TrimRight(get("FRONTEND_URL", ""), "/")
+	switch {
+	case cfg.FrontendURL == "" && cfg.Env == EnvProd:
+		problems = append(problems, errors.New("FRONTEND_URL is required in prod"))
+	case cfg.FrontendURL == "":
+		cfg.FrontendURL = "http://localhost:3000"
+	default:
+		if u, err := url.Parse(cfg.FrontendURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
+			problems = append(problems, fmt.Errorf("FRONTEND_URL must be an http or https URL without a query or fragment, got %q", cfg.FrontendURL))
 		}
 	}
 
