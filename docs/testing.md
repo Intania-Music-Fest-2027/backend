@@ -9,6 +9,8 @@ The hard rules in [AGENTS.md](../AGENTS.md) also apply. This file adds the detai
 - `apptest` creates a fresh database on the `DATABASE_URL` server for each test, runs all migrations on it, and drops it at the end.
 - `DATABASE_URL` is required. A test fails (it does not skip) when it is missing, or when its host is not `localhost`, `127.0.0.1` or `::1`.
 - Tests may use `t.Parallel()`.
+- Send requests with `s.Do(t, method, path, body)`. It JSON-encodes `body` (when not nil) and returns the status, headers and body. `resp.Code(t)` reads the problem `code`, and `resp.Cookie(name)` reads a `Set-Cookie`. The client keeps cookies and does not follow redirects.
+- Sign in with `s.LoginAs(t, email)`. It runs the Google flow against `s.OIDC`, a fake Google, so the user must already exist (`s.SeedUser(t, email)` adds a minimal `other` user). For login tests, use `s.GoogleLogin(t, claims)`, or `s.StartGoogleLogin` and `s.FinishGoogleLogin` to control each step.
 - Seed rows and read the database through `s.Pool` (the `*pgxpool.Pool` of the test database). Seeded rows must pass every `CHECK` in the migrations, for example `faculty = '21'` for `eng_student`, and unique, upper-case invite codes.
 
 ## Unit tests (only when needed)

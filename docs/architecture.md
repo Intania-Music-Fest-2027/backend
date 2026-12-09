@@ -50,6 +50,20 @@ Each feature is one package, `internal/feature/<module>/`. Create it only when y
 - `main` and `internal/app` wire services with constructors. No globals for services.
 - Routes go under `/api/v1`. Admin routes go under `/api/v1/admin`. `/healthz` and `/readyz` are at the root.
 
+## Sign-in and sessions
+
+Module `auth`. Google sign-in (OpenID Connect) is the only login.
+
+1. The browser opens `GET /api/v1/auth/google/login?account=student|other`. `student` asks Google for `@student.chula.ac.th` accounts only (`hd`), as a hint. The backend sets a 10-minute `imf_oauth` cookie (state, nonce, PKCE verifier) and redirects to Google.
+2. Google redirects to `GET /api/v1/auth/google/callback`. The backend checks the state, exchanges the code, and verifies the ID token. The user type comes from the verified email, never from the button: `@student.chula.ac.th` is a student (faculty and class year from the student id), `@chula.ac.th` is Chula staff, anything else is external. A Chula email must come with the matching `hd` claim.
+3. A known user gets the `imf_session` cookie (7 days) and goes to `FRONTEND_URL/`. A new user gets the `imf_signup` cookie (30 minutes, holds the verified email) and goes to `FRONTEND_URL/register`. A failure goes to `FRONTEND_URL/login?error=CODE` (`LOGIN_FAILED` or `STUDENT_ID_INVALID`).
+
+- Cookies are HMAC-signed with `SESSION_SECRET`, `HttpOnly`, `SameSite=Lax`, and `Secure` in prod. Each cookie kind is signed with its own purpose, so one kind can't be used as another.
+- The session holds only the user id. Read the role from the database when you need it.
+- Sessions are not stored, so logout only clears the cookie. A copied cookie stays valid until it expires.
+- `auth.Service.Middleware` reads the cookies on every request. Handlers call `auth.UserID(ctx)` (signed in) or `auth.PendingEmail(ctx)` (passed Google, not signed up yet). Both return a 401 `UNAUTHORIZED` error when the cookie is missing, expired, or tampered with.
+- `auth.OIDC` is the external edge. `auth.Google` is the real one; tests use `apptest.FakeOIDC`.
+
 ## Not built yet
 
 Add these with the first module that needs them:

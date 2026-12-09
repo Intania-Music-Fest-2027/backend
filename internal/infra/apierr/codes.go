@@ -17,6 +17,7 @@ const (
 	CodeConflict         Code = "CONFLICT"
 	CodeForbidden        Code = "FORBIDDEN"
 	CodeInternalError    Code = "INTERNAL_ERROR"
+	CodeLoginFailed      Code = "LOGIN_FAILED"
 	CodeMethodNotAllowed Code = "METHOD_NOT_ALLOWED"
 	CodeNotFound         Code = "NOT_FOUND"
 	CodeNotReady         Code = "NOT_READY"
@@ -39,6 +40,7 @@ var registry = map[Code]codeInfo{
 	CodeConflict:         {Status: http.StatusConflict, Description: "The request conflicts with the current state of the resource."},
 	CodeForbidden:        {Status: http.StatusForbidden, Description: "The caller is not allowed to do this."},
 	CodeInternalError:    {Status: http.StatusInternalServerError, Description: "The server failed unexpectedly."},
+	CodeLoginFailed:      {Status: http.StatusUnauthorized, Description: "Google sign-in did not complete or could not be verified."},
 	CodeMethodNotAllowed: {Status: http.StatusMethodNotAllowed, Description: "The HTTP method is not allowed for this resource."},
 	CodeNotFound:         {Status: http.StatusNotFound, Description: "The resource does not exist."},
 	CodeNotReady:         {Status: http.StatusServiceUnavailable, Description: "The server is running but a dependency, such as the database, is not reachable."},

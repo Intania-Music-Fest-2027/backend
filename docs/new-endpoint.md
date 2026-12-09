@@ -245,7 +245,10 @@ func Register(v1 huma.API, svc *Service) {
 		Tags:        []string{"codes"},
 		Errors:      []int{http.StatusNotFound, http.StatusConflict},
 	}, func(ctx context.Context, in *redeemInput) (*redeemOutput, error) {
-		userID := uuid.Nil // TODO: take the user from the auth module when it exists
+		userID, err := auth.UserID(ctx)
+		if err != nil {
+			return nil, err
+		}
 		pts, err := svc.Redeem(ctx, userID, in.Body.Code)
 		if err != nil {
 			return nil, err
@@ -263,7 +266,7 @@ Points to notice:
 - **Error shape.** An apierr error gives `application/problem+json` with its `code` and its status. Any other error becomes a 500 `INTERNAL_ERROR` with a generic detail and no `errors`. Its text is never sent to the client. The server logs `unhandled_error` with the error type and, for a database error, the SQLSTATE and constraint. The message is not logged. In a 4xx response, a plain error is dropped too. Only `huma.ErrorDetail` entries reach the client, for example one per invalid field (see `Install` in `internal/infra/apierr/apierr.go`).
 - **`Errors`** lists the extra status codes so they show in `/docs`. The codes themselves come from `codes.go`.
 - **Never return `db.*` structs.** Copy the fields you want into the output struct.
-- **Auth is not built yet.** The `TODO:` marks where the user id will come from.
+- **The signed-in user.** `auth.UserID(ctx)` returns the user id from the session cookie, or a 401 `UNAUTHORIZED` error. See "Sign-in and sessions" in [architecture.md](architecture.md).
 
 Example 404 body from this endpoint:
 

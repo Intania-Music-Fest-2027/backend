@@ -1,0 +1,208 @@
+package auth_test
+
+import (
+	"net/http"
+	"net/http/cookiejar"
+	"net/url"
+	"testing"
+
+	"github.com/Intania-Music-Fest-2027/backend/internal/apptest"
+	"github.com/Intania-Music-Fest-2027/backend/internal/feature/auth"
+)
+
+const loginFailed = apptest.FrontendURL + "/login?error=LOGIN_FAILED"
+
+func TestLogin_RedirectsToGoogle(t *testing.T) {
+	t.Parallel()
+	s := apptest.NewServer(t)
+	resp := s.Do(t, http.MethodGet, "/api/v1/auth/google/login", nil)
+	if resp.StatusCode != http.StatusFound {
+		t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
+	}
+	loc, err := url.Parse(resp.Header.Get("Location"))
+	if err != nil {
+		t.Fatalf("parse location: %v", err)
+	}
+	if loc.Query().Get("state") == "" || loc.Query().Has("hd") {
+		t.Errorf("location %s, want a state and no hd", loc)
+	}
+	c := resp.Cookie("imf_oauth")
+	if c == nil || !c.HttpOnly || c.Path != "/api/v1/auth/google" || c.SameSite != http.SameSiteLaxMode {
+		t.Errorf("oauth cookie %+v", c)
+	}
+}
+
+func TestLogin_StudentAccountAsksGoogleForTheStudentDomain(t *testing.T) {
+	t.Parallel()
+	s := apptest.NewServer(t)
+	resp := s.Do(t, http.MethodGet, "/api/v1/auth/google/login?account=student", nil)
+	loc, err := url.Parse(resp.Header.Get("Location"))
+	if err != nil {
+		t.Fatalf("parse location: %v", err)
+	}
+	if hd := loc.Query().Get("hd"); hd != "student.chula.ac.th" {
+		t.Errorf("hd %q, want student.chula.ac.th", hd)
+	}
+}
+
+func TestLogin_UnknownAccountType(t *testing.T) {
+	t.Parallel()
+	s := apptest.NewServer(t)
+	resp := s.Do(t, http.MethodGet, "/api/v1/auth/google/login?account=admin", nil)
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
+	}
+}
+
+func TestCallback_Failures(t *testing.T) {
+	t.Parallel()
+	student := "6930012321@student.chula.ac.th"
+	tests := []struct {
+		name   string
+		claims auth.Claims
+		want   string
+	}{
+		{"email not verified", auth.Claims{Email: "someone@gmail.com"}, loginFailed},
+		{"no email", auth.Claims{EmailVerified: true}, loginFailed},
+		{"student email outside the Chula workspace", auth.Claims{Email: student, EmailVerified: true}, loginFailed},
+		{"staff email outside the Chula workspace", auth.Claims{Email: "someone@chula.ac.th", EmailVerified: true}, loginFailed},
+		{
+			"student email without a student id",
+			auth.Claims{Email: "somchai@student.chula.ac.th", EmailVerified: true, HostedDomain: "student.chula.ac.th"},
+			apptest.FrontendURL + "/login?error=STUDENT_ID_INVALID",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := apptest.NewServer(t)
+			resp := s.GoogleLogin(t, tt.claims)
+			assertRedirect(t, resp, tt.want)
+			assertNoCookie(t, resp, "imf_session")
+			assertNoCookie(t, resp, "imf_signup")
+		})
+	}
+}
+
+func TestCallback_StateMismatch(t *testing.T) {
+	t.Parallel()
+	s := apptest.NewServer(t)
+	state := s.StartGoogleLogin(t, "other")
+	q := url.Values{"code": {s.OIDC.Grant(t, state, verified("someone@gmail.com"))}, "state": {"forged-state"}}
+	resp := s.Do(t, http.MethodGet, "/api/v1/auth/google/callback?"+q.Encode(), nil)
+	assertRedirect(t, resp, loginFailed)
+}
+
+func TestCallback_NoOAuthCookie(t *testing.T) {
+	t.Parallel()
+	s := apptest.NewServer(t)
+	state := s.StartGoogleLogin(t, "other")
+	resetCookies(t, s)
+	resp := s.FinishGoogleLogin(t, state, verified("someone@gmail.com"))
+	assertRedirect(t, resp, loginFailed)
+}
+
+func TestCallback_UserCancelledAtGoogle(t *testing.T) {
+	t.Parallel()
+	s := apptest.NewServer(t)
+	state := s.StartGoogleLogin(t, "other")
+	resp := s.Do(t, http.MethodGet, "/api/v1/auth/google/callback?error=access_denied&state="+url.QueryEscape(state), nil)
+	assertRedirect(t, resp, loginFailed)
+}
+
+func TestCallback_GoogleRejectsCode(t *testing.T) {
+	t.Parallel()
+	s := apptest.NewServer(t)
+	state := s.StartGoogleLogin(t, "other")
+	q := url.Values{"code": {"not-issued"}, "state": {state}}
+	resp := s.Do(t, http.MethodGet, "/api/v1/auth/google/callback?"+q.Encode(), nil)
+	assertRedirect(t, resp, loginFailed)
+}
+
+func TestCallback_ReplayAfterSuccess(t *testing.T) {
+	t.Parallel()
+	s := apptest.NewServer(t)
+	s.SeedUser(t, "someone@gmail.com")
+	state := s.StartGoogleLogin(t, "other")
+	assertRedirect(t, s.FinishGoogleLogin(t, state, verified("someone@gmail.com")), apptest.FrontendURL+"/")
+	resp := s.FinishGoogleLogin(t, state, verified("someone@gmail.com"))
+	assertRedirect(t, resp, loginFailed)
+}
+
+func TestCallback_NewUserGoesToSignup(t *testing.T) {
+	t.Parallel()
+	s := apptest.NewServer(t)
+	resp := s.GoogleLogin(t, auth.Claims{
+		Email:         "6930012321@student.chula.ac.th",
+		EmailVerified: true,
+		HostedDomain:  "student.chula.ac.th",
+	})
+	assertRedirect(t, resp, apptest.FrontendURL+"/register")
+	if c := resp.Cookie("imf_signup"); c == nil || c.Value == "" || !c.HttpOnly {
+		t.Errorf("signup cookie %+v", c)
+	}
+}
+
+func TestCallback_KnownUserSignsIn(t *testing.T) {
+	t.Parallel()
+	s := apptest.NewServer(t)
+	s.SeedUser(t, "someone@gmail.com")
+	resp := s.GoogleLogin(t, verified("SomeOne@Gmail.com"))
+	assertRedirect(t, resp, apptest.FrontendURL+"/")
+	if c := resp.Cookie("imf_session"); c == nil || c.Value == "" || !c.HttpOnly || c.MaxAge != 7*24*60*60 {
+		t.Errorf("session cookie %+v", c)
+	}
+}
+
+func TestLogout(t *testing.T) {
+	t.Parallel()
+	s := apptest.NewServer(t)
+	s.SeedUser(t, "someone@gmail.com")
+	s.LoginAs(t, "someone@gmail.com")
+	resp := s.Do(t, http.MethodPost, "/api/v1/auth/logout", nil)
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
+	}
+	if c := resp.Cookie("imf_session"); c == nil || c.MaxAge >= 0 {
+		t.Errorf("session cookie %+v, want it cleared", c)
+	}
+}
+
+func TestLogout_WithoutSession(t *testing.T) {
+	t.Parallel()
+	s := apptest.NewServer(t)
+	resp := s.Do(t, http.MethodPost, "/api/v1/auth/logout", nil)
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
+	}
+}
+
+func verified(email string) auth.Claims {
+	return auth.Claims{Email: email, EmailVerified: true}
+}
+
+func assertRedirect(t *testing.T, resp *apptest.Response, want string) {
+	t.Helper()
+	if resp.StatusCode != http.StatusFound {
+		t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
+	}
+	if got := resp.Header.Get("Location"); got != want {
+		t.Errorf("redirect to %q, want %q", got, want)
+	}
+}
+
+func assertNoCookie(t *testing.T, resp *apptest.Response, name string) {
+	t.Helper()
+	if c := resp.Cookie(name); c != nil && c.Value != "" {
+		t.Errorf("cookie %s set to %q, want none", name, c.Value)
+	}
+}
+
+func resetCookies(t *testing.T, s *apptest.Server) {
+	t.Helper()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Client.Jar = jar
+}

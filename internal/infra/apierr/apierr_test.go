@@ -31,6 +31,7 @@ var allCodes = []apierr.Code{
 	apierr.CodeConflict,
 	apierr.CodeForbidden,
 	apierr.CodeInternalError,
+	apierr.CodeLoginFailed,
 	apierr.CodeMethodNotAllowed,
 	apierr.CodeNotFound,
 	apierr.CodeNotReady,
