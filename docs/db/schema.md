@@ -222,8 +222,6 @@ Everyone who has signed up, including staff and admins. A row is created only wh
 
 **Indexes:** `invited_by` · `created_at` · `eng_group`
 
-**Group Rank** (`GET /api/v1/rank/groups`, public) counts `users` rows per `eng_group`. It always lists the 21 groups in this order: `A` to `T`, then `Dog`. A group with no users has 0 members. An `eng_group` value that is not in this list is ignored. The list is sorted by members, highest first. Groups with the same members share a rank with RANK semantics (1, 2, 2, 4). Inside a tie, the list order is kept. The endpoint returns `403 RANK_CLOSED` while `site_settings.group_rank_page_open` is off.
-
 ### point_transactions
 
 The points ledger. One row per point change; a user's balance is `SUM(amount)`. Rows are never updated or deleted.
@@ -374,7 +372,7 @@ A single row (`CHECK (id = 1)`) holding every admin switch and number. The migra
 | `round_eng_open` | false | Engineering early-bird registration (`round = eng`) |
 | `round_chula_open` | false | Chula registration (`round = chula`) |
 | `round_external_open` | false | Gmail / outside registration (`round = external`). Only works while `round_chula_open` is on |
-| `group_rank_page_open` | false | Group Rank page visible. While off, `GET /api/v1/rank/groups` returns 403 `RANK_CLOSED` |
+| `group_rank_page_open` | false | Group Rank page visible |
 | `reward_page_open` | false | Reward page visible |
 | `map_page_open` | false | Map page visible |
 | `eng_inviter_points` | 2 | Points to the inviter when the inviter is an `eng_student` |

@@ -42,7 +42,7 @@ var registry = map[Code]codeInfo{
 	CodeNotFound:         {Status: http.StatusNotFound, Description: "The resource does not exist."},
 	CodeNotReady:         {Status: http.StatusServiceUnavailable, Description: "The server is running but a dependency, such as the database, is not reachable."},
 	CodePayloadTooLarge:  {Status: http.StatusRequestEntityTooLarge, Description: "The request body is larger than the limit."},
-	CodeRankClosed:       {Status: http.StatusForbidden, Description: "The group rank page is closed."},
+	CodeRankClosed:       {Status: http.StatusForbidden, Description: "The group rank is closed."},
 	CodeRateLimited:      {Status: http.StatusTooManyRequests, Description: "Too many requests. Try again later."},
 	CodeUnauthorized:     {Status: http.StatusUnauthorized, Description: "The caller is not signed in."},
 	CodeUnavailable:      {Status: http.StatusServiceUnavailable, Description: "The service is temporarily unavailable."},

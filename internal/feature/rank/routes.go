@@ -14,17 +14,19 @@ type groupsOutput struct {
 }
 
 type groupRow struct {
-	Rank    int    `json:"rank" doc:"Position. Groups with the same members share a rank (1, 2, 2, 4)"`
+	Rank    int    `json:"rank" doc:"Position. Groups with the same members share a rank (1, 2, 2, 2, 5)"`
 	Group   string `json:"group" doc:"Engineering group name"`
 	Members int    `json:"members" doc:"Users who signed up in this group"`
 }
 
 func Register(v1 huma.API, svc *Service) {
+	// TODO: require a signed-in user on this endpoint once the auth module exists.
 	huma.Register(v1, huma.Operation{
 		OperationID: "rank-groups",
 		Method:      http.MethodGet,
 		Path:        "/rank/groups",
 		Summary:     "List engineering groups ranked by sign-ups",
+		Description: "Lists all 21 engineering groups ranked by how many users signed up in each. Groups with the same count share a rank (1, 2, 2, 2, 5). Returns 403 RANK_CLOSED while the group rank is closed.",
 		Tags:        []string{"rank"},
 		Errors:      []int{http.StatusForbidden},
 	}, func(ctx context.Context, _ *struct{}) (*groupsOutput, error) {

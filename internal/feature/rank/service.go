@@ -25,8 +25,8 @@ func (s *Service) Groups(ctx context.Context) ([]Row, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !site.GroupRankPageOpen {
-		return nil, apierr.New(apierr.CodeRankClosed, "The group rank page is closed.")
+	if !site.RoundEngOpen || !site.GroupRankPageOpen {
+		return nil, apierr.New(apierr.CodeRankClosed, "Group rank isn't open right now.")
 	}
 	counted, err := db.New(s.pool).CountUsersByEngGroup(ctx)
 	if err != nil {
