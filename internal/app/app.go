@@ -15,6 +15,7 @@ import (
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/me"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/rank"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/settings"
+	"github.com/Intania-Music-Fest-2027/backend/internal/feature/signup"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/apierr"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/config"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/httpx"
@@ -68,6 +69,7 @@ func registerRoutes(cfg config.Config, v1, admin huma.API, deps Deps, authSvc *a
 	settingsSvc := settings.NewService(deps.Pool)
 	rankSvc := rank.NewService(deps.Pool, settingsSvc)
 	rank.Register(v1, rankSvc)
+	signup.Register(v1, signup.NewService(deps.Pool, settingsSvc), authSvc)
 }
 
 type healthOutput struct {
