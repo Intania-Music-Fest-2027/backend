@@ -194,7 +194,7 @@ Everyone who has signed up, including staff and admins. A row is created only wh
 | `first_name`, `last_name`, `nickname` | varchar | `nickname` is optional |
 | `phone` | varchar(10) | Digits only |
 | `gender` | text | `male` / `female` / `lgbtq` / `unspecified`, validated by the backend |
-| `eng_group` | text | Engineering group: `A`–`T` and `Dog` (21 groups), validated by the backend. Only for `eng_student` |
+| `eng_group` | text | Engineering group: `A`–`T` without `D`, `I`, `O`, plus `Dog` (18 groups), validated by the backend. Only for `eng_student` |
 | `invite_code` | char(6) UK | This user's own invite code: 6 chars `0-9A-Z`, upper-case, validated by the backend. Generated without look-alike characters (`0 O 1 I L`) |
 | `invited_by` | uuid FK → users | Whose invite code this user entered on the sign-up form. Only set at sign-up (or by an admin). **on delete: set null** |
 | `eng_granted` | boolean | Admin manually granted ENG reward access |
@@ -230,8 +230,6 @@ Everyone who has signed up, including staff and admins. A row is created only wh
 - `round = eng` → `user_type = eng_student`
 
 **Indexes:** `invited_by` · `created_at` · `eng_group`
-
-**Group Rank** (`GET /api/v1/rank/groups`, public) counts `users` rows per `eng_group`. It always lists the 21 groups in this order: `A` to `T`, then `Dog`. A group with no users has 0 members. An `eng_group` value that is not in this list is ignored. The list is sorted by members, highest first. Groups with the same members share a rank with RANK semantics (1, 2, 2, 4). Inside a tie, the list order is kept. The endpoint returns `403 RANK_CLOSED` while `site_settings.group_rank_page_open` is off.
 
 ### point_transactions
 
@@ -383,7 +381,7 @@ A single row (`CHECK (id = 1)`) holding every admin switch and number. The migra
 | `round_eng_open` | false | Engineering early-bird registration (`round = eng`) |
 | `round_chula_open` | false | Chula registration (`round = chula`) |
 | `round_external_open` | false | Gmail / outside registration (`round = external`). Only works while `round_chula_open` is on |
-| `group_rank_page_open` | false | Group Rank page visible. While off, `GET /api/v1/rank/groups` returns 403 `RANK_CLOSED` |
+| `group_rank_page_open` | false | Group Rank page visible |
 | `reward_page_open` | false | Reward page visible |
 | `map_page_open` | false | Map page visible |
 | `eng_inviter_points` | 2 | Points to the inviter when the inviter is an `eng_student` |

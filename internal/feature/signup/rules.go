@@ -47,7 +47,7 @@ func Decide(id auth.Identity, open OpenRounds, f Form) (Decision, error) {
 	}
 	if userType == typeEngStudent {
 		if f.EngGroup == nil || !slices.Contains(rank.EngGroups, *f.EngGroup) {
-			return Decision{}, invalid("Choose an Engineering group from A to T or Dog.")
+			return Decision{}, invalid("Choose an Engineering group: A, B, C, Dog, E, F, G, H, J, K, L, M, N, P, Q, R, S or T.")
 		}
 	} else if f.EngGroup != nil {
 		return Decision{}, invalid("Only Engineering students have an Engineering group.")
