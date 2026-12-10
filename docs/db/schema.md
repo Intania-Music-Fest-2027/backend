@@ -214,7 +214,8 @@ Everyone who has signed up, including staff and admins. A row is created only wh
 - Who may sign up: `eng_student` from the eng round on, `chula_student` from the chula round on, `chula_staff`, `chula_alumni` and `other` only in the external round. Anyone else gets `403 REGISTRATION_CLOSED`.
 - `round` is the open round at sign-up. Students can't be `external`, so a student who signs up in the external round gets `chula`.
 - A second sign-up for the same email or student id gets `409 ALREADY_SIGNED_UP`.
-- The form does not take an invite code yet, and `invite_code` comes from a placeholder generator. Both switch to the invite module when it is merged.
+- `invite_code` (the user's own) comes from the invite module's generator. If two sign-ups race to the same free code, the insert is retried with a new code (up to 3 tries, each in a savepoint).
+- The optional `inviterCode` field applies someone else's code in the same transaction (see the invite flow above). Blank (or only spaces) means no inviter. A malformed code gets `422 VALIDATION_FAILED` before the round or account is checked; an unknown code gets `404 INVITE_NOT_FOUND`. Either way no user is created.
 
 **ENG reward access** isn't a column. A user has it if any of these is true:
 - `user_type = eng_student`

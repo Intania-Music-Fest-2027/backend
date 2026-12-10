@@ -22,6 +22,7 @@ type signupInput struct {
 		UserType      string  `json:"userType,omitempty" enum:"chula_staff,chula_alumni,other" doc:"Required for every account except @student.chula.ac.th, not allowed for students"`
 		UserTypeOther *string `json:"userTypeOther,omitempty" minLength:"1" maxLength:"100" pattern:"^\\S(.*\\S)?$" patternDescription:"no leading or trailing spaces" doc:"Required when userType is other"`
 		PDPAConsent   bool    `json:"pdpaConsent" doc:"Must be true"`
+		InviterCode   string  `json:"inviterCode,omitempty" maxLength:"20" doc:"Optional. The invite code of the person who invited this user, from the ?ref= of the invite link. Trimmed and upper-cased; blank means no inviter. A malformed code fails with 422 before anything else is checked. An unknown code fails with 404 INVITE_NOT_FOUND. Either way nothing is saved"`
 	}
 }
 
@@ -77,10 +78,11 @@ func Register(v1 huma.API, svc *Service, authSvc *auth.Service) {
 		Path:        "/signup",
 		Summary:     "Sign up after Google sign-in",
 		Description: "Needs the sign-up cookie from the Google callback. User type, student id, faculty and class year come from the Google account. " +
-			"On success the user is signed in: the session cookie is set and the sign-up cookie is cleared.",
+			"On success the user is signed in: the session cookie is set and the sign-up cookie is cleared. " +
+			"With inviterCode, the inviter is linked and both sides get invite points in the same transaction.",
 		Tags:          []string{"signup"},
 		DefaultStatus: http.StatusCreated,
-		Errors:        []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusConflict},
+		Errors:        []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict},
 	}, func(ctx context.Context, in *signupInput) (*signupOutput, error) {
 		email, err := auth.PendingEmail(ctx)
 		if err != nil {
@@ -95,11 +97,12 @@ func Register(v1 huma.API, svc *Service, authSvc *auth.Service) {
 				UserTypeOther: in.Body.UserTypeOther,
 				EngGroup:      in.Body.EngGroup,
 			},
-			FirstName: in.Body.FirstName,
-			LastName:  in.Body.LastName,
-			Nickname:  in.Body.Nickname,
-			Phone:     in.Body.Phone,
-			Gender:    in.Body.Gender,
+			FirstName:   in.Body.FirstName,
+			LastName:    in.Body.LastName,
+			Nickname:    in.Body.Nickname,
+			Phone:       in.Body.Phone,
+			Gender:      in.Body.Gender,
+			InviterCode: in.Body.InviterCode,
 		})
 		if err != nil {
 			return nil, err
