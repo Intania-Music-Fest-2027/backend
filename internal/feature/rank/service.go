@@ -38,5 +38,5 @@ func (s *Service) Groups(ctx context.Context) ([]Row, error) {
 			counts[*c.EngGroup] = int(c.Members)
 		}
 	}
-	return Ranked(canonicalGroups, counts), nil
+	return Ranked(EngGroups, counts), nil
 }

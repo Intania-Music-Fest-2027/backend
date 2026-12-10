@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Intania-Music-Fest-2027/backend/internal/app"
+	"github.com/Intania-Music-Fest-2027/backend/internal/feature/auth"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/config"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/logging"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/pgx"
@@ -43,9 +44,15 @@ func run() error {
 	}
 	defer pool.Close()
 
+	google := auth.NewGoogle(ctx, auth.GoogleConfig{
+		ClientID:     cfg.GoogleClientID,
+		ClientSecret: cfg.GoogleClientSecret,
+		RedirectURL:  cfg.GoogleRedirectURL,
+	})
+
 	srv := &http.Server{
 		Addr:              ":" + strconv.Itoa(cfg.Port),
-		Handler:           app.New(cfg, app.Deps{Pool: pool, Logger: logger}),
+		Handler:           app.New(cfg, app.Deps{Pool: pool, Logger: logger, OIDC: google}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,

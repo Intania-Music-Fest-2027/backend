@@ -1,5 +1,5 @@
 package rank
 
-var canonicalGroups = []string{
+var EngGroups = []string{
 	"A", "B", "C", "Dog", "E", "F", "G", "H", "J", "K", "L", "M", "N", "P", "Q", "R", "S", "T",
 }

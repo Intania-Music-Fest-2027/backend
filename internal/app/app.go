@@ -11,8 +11,11 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Intania-Music-Fest-2027/backend/internal/feature/auth"
+	"github.com/Intania-Music-Fest-2027/backend/internal/feature/me"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/rank"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/settings"
+	"github.com/Intania-Music-Fest-2027/backend/internal/feature/signup"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/apierr"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/config"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/httpx"
@@ -21,6 +24,7 @@ import (
 type Deps struct {
 	Pool   *pgxpool.Pool
 	Logger *slog.Logger
+	OIDC   auth.OIDC
 }
 
 func New(cfg config.Config, deps Deps) http.Handler {
@@ -30,6 +34,8 @@ func New(cfg config.Config, deps Deps) http.Handler {
 	r.Use(httpx.Logger(deps.Logger))
 	r.Use(httpx.Recoverer(deps.Logger))
 	r.Use(httpx.CORS(cfg.CORSOrigins))
+	authSvc := auth.NewService(deps.Pool, deps.OIDC, auth.Config{SessionSecret: cfg.SessionSecret, SecureCookies: cfg.IsProd()})
+	r.Use(authSvc.Middleware)
 
 	r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
 		apierr.Write(w, apierr.CodeNotFound, "The resource was not found.")
@@ -42,7 +48,7 @@ func New(cfg config.Config, deps Deps) http.Handler {
 	registerHealth(api, deps.Pool)
 	v1 := huma.NewGroup(api, "/api/v1")
 	admin := huma.NewGroup(api, "/api/v1/admin")
-	registerRoutes(v1, admin, deps)
+	registerRoutes(cfg, v1, admin, deps, authSvc)
 
 	return r
 }
@@ -57,10 +63,13 @@ func apiConfig(cfg config.Config) huma.Config {
 	return c
 }
 
-func registerRoutes(v1, admin huma.API, deps Deps) {
+func registerRoutes(cfg config.Config, v1, admin huma.API, deps Deps, authSvc *auth.Service) {
+	auth.Register(v1, authSvc, cfg.FrontendURL)
+	me.Register(v1, me.NewService(deps.Pool))
 	settingsSvc := settings.NewService(deps.Pool)
 	rankSvc := rank.NewService(deps.Pool, settingsSvc)
 	rank.Register(v1, rankSvc)
+	signup.Register(v1, signup.NewService(deps.Pool, settingsSvc), authSvc)
 }
 
 type healthOutput struct {
