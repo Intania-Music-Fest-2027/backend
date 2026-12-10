@@ -20,15 +20,30 @@ type rankedGroup struct {
 	Members int    `json:"members"`
 }
 
+func TestGroups_SignedOutIsUnauthorizedWhenOpen(t *testing.T) {
+	t.Parallel()
+	s := apptest.NewServer(t)
+	setSettings(t, s.Pool, true, true)
+	assertUnauthorized(t, s)
+}
+
+func TestGroups_SignedOutIsUnauthorizedWhenClosed(t *testing.T) {
+	t.Parallel()
+	s := apptest.NewServer(t)
+	assertUnauthorized(t, s)
+}
+
 func TestGroups_ClosedByDefault(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
+	signIn(t, s)
 	assertRankClosed(t, s)
 }
 
 func TestGroups_ClosedWhenEngRoundClosed(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
+	signIn(t, s)
 	setSettings(t, s.Pool, false, true)
 	assertRankClosed(t, s)
 }
@@ -36,6 +51,7 @@ func TestGroups_ClosedWhenEngRoundClosed(t *testing.T) {
 func TestGroups_ClosedWhenPageClosed(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
+	signIn(t, s)
 	setSettings(t, s.Pool, true, false)
 	assertRankClosed(t, s)
 }
@@ -43,6 +59,7 @@ func TestGroups_ClosedWhenPageClosed(t *testing.T) {
 func TestGroups_OpenRanksAllGroupsWithTies(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
+	signIn(t, s)
 	setSettings(t, s.Pool, true, true)
 	counts := map[string]int{"A": 5, "C": 5, "F": 3, "H": 3, "M": 1}
 	seq := 0
@@ -87,6 +104,7 @@ func TestGroups_OpenRanksAllGroupsWithTies(t *testing.T) {
 func TestGroups_OpenNoSignUpsAllRankOne(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
+	signIn(t, s)
 	setSettings(t, s.Pool, true, true)
 
 	got := getOpenRanking(t, s)
@@ -104,6 +122,7 @@ func TestGroups_OpenNoSignUpsAllRankOne(t *testing.T) {
 func TestGroups_OpenThreeWayTieLeavesGap(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
+	signIn(t, s)
 	setSettings(t, s.Pool, true, true)
 	counts := map[string]int{"A": 4, "B": 4, "C": 4, "Dog": 2, "E": 1}
 	seq := 100
@@ -152,9 +171,39 @@ func TestOpenAPI_ListsRankGroups(t *testing.T) {
 	if op.Get.OperationID != "rank-groups" || !slices.Contains(op.Get.Tags, "rank") {
 		t.Errorf("operation %q tags %v, want rank-groups and tag rank", op.Get.OperationID, op.Get.Tags)
 	}
+	if _, ok := op.Get.Responses["401"]; !ok {
+		t.Errorf("/api/v1/rank/groups has no 401 response in openapi.json")
+	}
 	if _, ok := op.Get.Responses["403"]; !ok {
 		t.Errorf("/api/v1/rank/groups has no 403 response in openapi.json")
 	}
+}
+
+func setSettings(t *testing.T, pool *pgxpool.Pool, roundEngOpen, pageOpen bool) {
+	t.Helper()
+	_, err := pool.Exec(context.Background(),
+		"UPDATE site_settings SET round_eng_open = $1, group_rank_page_open = $2 WHERE id = 1",
+		roundEngOpen, pageOpen)
+	if err != nil {
+		t.Fatalf("update site_settings: %v", err)
+	}
+}
+
+func assertUnauthorized(t *testing.T, s *apptest.Server) {
+	t.Helper()
+	resp := s.Do(t, http.MethodGet, "/api/v1/rank/groups", nil)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
+	}
+	if code := resp.Code(t); code != "UNAUTHORIZED" {
+		t.Errorf("code %q, want UNAUTHORIZED", code)
+	}
+}
+
+func signIn(t *testing.T, s *apptest.Server) {
+	t.Helper()
+	s.SeedUser(t, "viewer@example.com")
+	s.LoginAs(t, "viewer@example.com")
 }
 
 func assertRankClosed(t *testing.T, s *apptest.Server) {
@@ -179,16 +228,6 @@ func assertRankClosed(t *testing.T, s *apptest.Server) {
 	}
 	if p.Detail != "Group rank isn't open right now." {
 		t.Errorf("detail %q", p.Detail)
-	}
-}
-
-func setSettings(t *testing.T, pool *pgxpool.Pool, roundEngOpen, pageOpen bool) {
-	t.Helper()
-	_, err := pool.Exec(context.Background(),
-		"UPDATE site_settings SET round_eng_open = $1, group_rank_page_open = $2 WHERE id = 1",
-		roundEngOpen, pageOpen)
-	if err != nil {
-		t.Fatalf("update site_settings: %v", err)
 	}
 }
 
