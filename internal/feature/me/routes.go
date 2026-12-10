@@ -10,6 +10,7 @@ import (
 
 	"github.com/Intania-Music-Fest-2027/backend/internal/db"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/auth"
+	"github.com/Intania-Music-Fest-2027/backend/internal/infra/apierr"
 )
 
 type Profile struct {
@@ -67,14 +68,13 @@ type updateInput struct {
 }
 
 func Register(v1 huma.API, svc *Service) {
-	huma.Register(v1, huma.Operation{
+	huma.Register(v1, apierr.WithErrors(huma.Operation{
 		OperationID: "me-get",
 		Method:      http.MethodGet,
 		Path:        "/me",
 		Summary:     "Get the signed-in user's profile",
 		Tags:        []string{"me"},
-		Errors:      []int{http.StatusUnauthorized},
-	}, func(ctx context.Context, _ *struct{}) (*profileOutput, error) {
+	}), func(ctx context.Context, _ *struct{}) (*profileOutput, error) {
 		userID, err := auth.UserID(ctx)
 		if err != nil {
 			return nil, err
@@ -86,15 +86,14 @@ func Register(v1 huma.API, svc *Service) {
 		return &profileOutput{Body: NewProfile(u)}, nil
 	})
 
-	huma.Register(v1, huma.Operation{
+	huma.Register(v1, apierr.WithErrors(huma.Operation{
 		OperationID: "me-update",
 		Method:      http.MethodPatch,
 		Path:        "/me",
 		Summary:     "Edit the signed-in user's profile",
 		Description: "Only the fields sent are changed. Only names, nickname, phone and gender can be edited.",
 		Tags:        []string{"me"},
-		Errors:      []int{http.StatusUnauthorized},
-	}, func(ctx context.Context, in *updateInput) (*profileOutput, error) {
+	}, apierr.BodyDocs(huma.ErrorDetail{Message: "expected string to be 10 digits starting with 0", Location: "body.phone", Value: "12345"})...), func(ctx context.Context, in *updateInput) (*profileOutput, error) {
 		userID, err := auth.UserID(ctx)
 		if err != nil {
 			return nil, err

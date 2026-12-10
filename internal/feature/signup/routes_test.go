@@ -36,6 +36,17 @@ func TestSignup_WithoutGoogleSignIn(t *testing.T) {
 	}
 }
 
+func TestSignup_WithoutGoogleSignInInvalidBodyIsUnauthorized(t *testing.T) {
+	t.Parallel()
+	s := apptest.NewServer(t)
+	form := engForm()
+	form["phone"] = "12345"
+	resp := s.Do(t, http.MethodPost, "/api/v1/signup", form)
+	if resp.StatusCode != http.StatusUnauthorized || resp.Code(t) != "UNAUTHORIZED" {
+		t.Errorf("status %d, body %s", resp.StatusCode, resp.Body)
+	}
+}
+
 func TestSignup_RegistrationClosed(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)

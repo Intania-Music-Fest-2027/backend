@@ -7,7 +7,9 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/Intania-Music-Fest-2027/backend/internal/feature/auth"
+	"github.com/Intania-Music-Fest-2027/backend/internal/db"
+	"github.com/Intania-Music-Fest-2027/backend/internal/feature/settings"
+	"github.com/Intania-Music-Fest-2027/backend/internal/infra/apierr"
 )
 
 type dashboardOutput struct {
@@ -32,24 +34,38 @@ type dayCountRow struct {
 	Count int    `json:"count" doc:"Users who signed up on this day"`
 }
 
-func Register(admin huma.API, svc *Service, authSvc *auth.Service) {
-	huma.Register(admin, huma.Operation{
+type settingsOutput struct {
+	Body settingsBody
+}
+
+type settingsBody struct {
+	RegistrationPhase settings.Phase `json:"registrationPhase" enum:"closed,eng,chula,all" doc:"Who can sign up: closed (nobody), eng (Engineering students), chula (adds all Chula students), all (adds staff, alumni and outside accounts). Each phase includes the ones before it"`
+	GroupRankPageOpen bool           `json:"groupRankPageOpen" doc:"Group rank page switch. The page is open only when this is true and registrationPhase is eng"`
+	RewardPageOpen    bool           `json:"rewardPageOpen" doc:"Reward page is open"`
+}
+
+type updateSettingsInput struct {
+	Body struct {
+		RegistrationPhase *settings.Phase `json:"registrationPhase,omitempty" enum:"closed,eng,chula,all" doc:"Leave out or send null to keep the current phase"`
+		GroupRankPageOpen *bool           `json:"groupRankPageOpen,omitempty" doc:"Leave out or send null to keep the current value"`
+		RewardPageOpen    *bool           `json:"rewardPageOpen,omitempty" doc:"Leave out or send null to keep the current value"`
+	}
+}
+
+func Register(admin huma.API, svc *Service, settingsSvc *settings.Service) {
+	huma.Register(admin, apierr.WithErrors(huma.Operation{
 		OperationID: "admin-dashboard",
 		Method:      http.MethodGet,
 		Path:        "/dashboard",
 		Summary:     "Show sign-up statistics",
 		Description: "Admin only. Returns 401 UNAUTHORIZED when not signed in, and 403 FORBIDDEN when the signed-in user is not an admin (staff are denied too).",
 		Tags:        []string{"dashboard"},
-		Errors:      []int{http.StatusUnauthorized, http.StatusForbidden},
 		Responses: map[string]*huma.Response{
 			"200": {Content: map[string]*huma.MediaType{
 				"application/json": {Examples: dashboardExamples()},
 			}},
 		},
-	}, func(ctx context.Context, _ *struct{}) (*dashboardOutput, error) {
-		if err := authSvc.RequireAdmin(ctx); err != nil {
-			return nil, err
-		}
+	}), func(ctx context.Context, _ *struct{}) (*dashboardOutput, error) {
 		sum, err := svc.Summary(ctx)
 		if err != nil {
 			return nil, err
@@ -67,6 +83,48 @@ func Register(admin huma.API, svc *Service, authSvc *auth.Service) {
 		}
 		return out, nil
 	})
+
+	huma.Register(admin, apierr.WithErrors(huma.Operation{
+		OperationID: "admin-get-settings",
+		Method:      http.MethodGet,
+		Path:        "/settings",
+		Summary:     "Show the admin settings",
+		Description: "Admin only. Returns 401 UNAUTHORIZED when not signed in, and 403 FORBIDDEN when the signed-in user is not an admin (staff are denied too).",
+		Tags:        []string{"settings"},
+	}), func(ctx context.Context, _ *struct{}) (*settingsOutput, error) {
+		row, err := settingsSvc.Get(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return toSettingsOutput(row), nil
+	})
+
+	huma.Register(admin, apierr.WithErrors(huma.Operation{
+		OperationID: "admin-update-settings",
+		Method:      http.MethodPatch,
+		Path:        "/settings",
+		Summary:     "Change the admin settings",
+		Description: "Admin only. Returns 401 UNAUTHORIZED when not signed in, and 403 FORBIDDEN when the signed-in user is not an admin (staff are denied too). Send only the fields to change. Returns all settings after the change.",
+		Tags:        []string{"settings"},
+	}, apierr.BodyDocs(huma.ErrorDetail{Message: "expected value to be one of \"closed, eng, chula, all\"", Location: "body.registrationPhase", Value: "everyone"})...), func(ctx context.Context, in *updateSettingsInput) (*settingsOutput, error) {
+		row, err := settingsSvc.Update(ctx, settings.Patch{
+			Phase:             in.Body.RegistrationPhase,
+			GroupRankPageOpen: in.Body.GroupRankPageOpen,
+			RewardPageOpen:    in.Body.RewardPageOpen,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return toSettingsOutput(row), nil
+	})
+}
+
+func toSettingsOutput(row db.SiteSetting) *settingsOutput {
+	return &settingsOutput{Body: settingsBody{
+		RegistrationPhase: settings.PhaseOfRow(row),
+		GroupRankPageOpen: row.GroupRankPageOpen,
+		RewardPageOpen:    row.RewardPageOpen,
+	}}
 }
 
 func toBucketRows(buckets []Bucket) []bucketRow {

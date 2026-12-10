@@ -32,6 +32,15 @@ func TestMe_NotSignedIn(t *testing.T) {
 	}
 }
 
+func TestMe_SignedOutInvalidBodyIsUnauthorized(t *testing.T) {
+	t.Parallel()
+	s := apptest.NewServer(t)
+	resp := s.Do(t, http.MethodPatch, "/api/v1/me", map[string]string{"phone": "12345"})
+	if resp.StatusCode != http.StatusUnauthorized || resp.Code(t) != "UNAUTHORIZED" {
+		t.Errorf("status %d, body %s", resp.StatusCode, resp.Body)
+	}
+}
+
 func TestMe_DeletedUser(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)

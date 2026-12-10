@@ -40,7 +40,7 @@ func TestGroups_ClosedByDefault(t *testing.T) {
 	assertRankClosed(t, s)
 }
 
-func TestGroups_ClosedWhenEngRoundClosed(t *testing.T) {
+func TestGroups_ClosedWhenPhaseClosed(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
 	signIn(t, s)

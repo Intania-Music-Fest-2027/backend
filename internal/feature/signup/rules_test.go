@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/auth"
+	"github.com/Intania-Music-Fest-2027/backend/internal/feature/settings"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/signup"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/apierr"
 )
@@ -14,74 +15,44 @@ var (
 	chulaStudent = auth.Identity{Kind: auth.KindStudent, Faculty: "22"}
 	chulaStaff   = auth.Identity{Kind: auth.KindStaff}
 	external     = auth.Identity{Kind: auth.KindExternal}
-
-	closed        = signup.OpenRounds{}
-	engRound      = signup.OpenRounds{Eng: true}
-	chulaRound    = signup.OpenRounds{Eng: true, Chula: true}
-	externalRound = signup.OpenRounds{Eng: true, Chula: true, External: true}
 )
 
-func TestDecide_Rounds(t *testing.T) {
+func TestDecide_EveryUserTypeInEveryPhase(t *testing.T) {
 	t.Parallel()
-	group := "A"
-	note := "Parent"
-	engForm := signup.Form{EngGroup: &group}
+	group, note := "A", "Parent"
+	phases := []settings.Phase{settings.PhaseClosed, settings.PhaseEng, settings.PhaseChula, settings.PhaseAll}
 	tests := []struct {
 		name     string
 		id       auth.Identity
-		open     signup.OpenRounds
 		form     signup.Form
 		wantType string
-		want     string
+		want     [4]string
 	}{
-		{"eng student in the eng round", engStudent, engRound, engForm, "eng_student", "eng"},
-		{"eng student in the chula round", engStudent, chulaRound, engForm, "eng_student", "chula"},
-		{"eng student in the external round is recorded as chula", engStudent, externalRound, engForm, "eng_student", "chula"},
-		{"chula round without the eng switch", engStudent, signup.OpenRounds{Chula: true}, engForm, "eng_student", "chula"},
-		{"chula student in the chula round", chulaStudent, chulaRound, signup.Form{}, "chula_student", "chula"},
-		{"chula student in the external round is recorded as chula", chulaStudent, externalRound, signup.Form{}, "chula_student", "chula"},
-		{"chula staff account in the external round", chulaStaff, externalRound, signup.Form{UserType: "chula_staff"}, "chula_staff", "external"},
-		{"chula staff account picking alumni", chulaStaff, externalRound, signup.Form{UserType: "chula_alumni"}, "chula_alumni", "external"},
-		{"gmail picking chula staff", external, externalRound, signup.Form{UserType: "chula_staff"}, "chula_staff", "external"},
-		{"alumni in the external round", external, externalRound, signup.Form{UserType: "chula_alumni"}, "chula_alumni", "external"},
-		{"other in the external round", external, externalRound, signup.Form{UserType: "other", UserTypeOther: &note}, "other", "external"},
+		{"eng student", engStudent, signup.Form{EngGroup: &group}, "eng_student", [4]string{"", "eng", "chula", "chula"}},
+		{"chula student", chulaStudent, signup.Form{}, "chula_student", [4]string{"", "", "chula", "chula"}},
+		{"chula staff", chulaStaff, signup.Form{UserType: "chula_staff"}, "chula_staff", [4]string{"", "", "", "external"}},
+		{"chula staff account picking alumni", chulaStaff, signup.Form{UserType: "chula_alumni"}, "chula_alumni", [4]string{"", "", "", "external"}},
+		{"gmail picking chula staff", external, signup.Form{UserType: "chula_staff"}, "chula_staff", [4]string{"", "", "", "external"}},
+		{"alumni", external, signup.Form{UserType: "chula_alumni"}, "chula_alumni", [4]string{"", "", "", "external"}},
+		{"other", external, signup.Form{UserType: "other", UserTypeOther: &note}, "other", [4]string{"", "", "", "external"}},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			got, err := signup.Decide(tt.id, tt.open, tt.form)
-			if err != nil {
-				t.Fatalf("Decide error %v", err)
-			}
-			if got.UserType != tt.wantType || got.Round != tt.want {
-				t.Errorf("Decide = %+v, want %s in round %s", got, tt.wantType, tt.want)
-			}
-		})
-	}
-}
-
-func TestDecide_Closed(t *testing.T) {
-	t.Parallel()
-	group := "A"
-	tests := []struct {
-		name string
-		id   auth.Identity
-		open signup.OpenRounds
-		form signup.Form
-	}{
-		{"eng student while closed", engStudent, closed, signup.Form{EngGroup: &group}},
-		{"chula student in the eng round", chulaStudent, engRound, signup.Form{}},
-		{"chula staff in the eng round", chulaStaff, engRound, signup.Form{UserType: "chula_staff"}},
-		{"chula staff in the chula round", chulaStaff, chulaRound, signup.Form{UserType: "chula_staff"}},
-		{"external in the chula round", external, chulaRound, signup.Form{UserType: "chula_alumni"}},
-		{"external switch alone does not open the external round", external, signup.OpenRounds{External: true}, signup.Form{UserType: "chula_alumni"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			_, err := signup.Decide(tt.id, tt.open, tt.form)
-			assertCode(t, err, apierr.CodeRegistrationClosed)
-		})
+		for i, phase := range phases {
+			t.Run(tt.name+" in phase "+string(phase), func(t *testing.T) {
+				t.Parallel()
+				got, err := signup.Decide(tt.id, phase, tt.form)
+				if tt.want[i] == "" {
+					assertCode(t, err, apierr.CodeRegistrationClosed)
+					return
+				}
+				if err != nil {
+					t.Fatalf("Decide error %v", err)
+				}
+				if got.UserType != tt.wantType || got.Round != tt.want[i] {
+					t.Errorf("Decide = %+v, want %s in round %s", got, tt.wantType, tt.want[i])
+				}
+			})
+		}
 	}
 }
 
@@ -107,7 +78,7 @@ func TestDecide_InvalidForm(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := signup.Decide(tt.id, externalRound, tt.form)
+			_, err := signup.Decide(tt.id, settings.PhaseAll, tt.form)
 			assertCode(t, err, apierr.CodeValidationFailed)
 		})
 	}

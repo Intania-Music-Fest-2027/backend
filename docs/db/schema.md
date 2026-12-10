@@ -208,9 +208,9 @@ Everyone who has signed up, including staff and admins. A row is created only wh
 **Sign-up** (`POST /api/v1/signup`, `internal/feature/signup`) creates the row. It needs the sign-up cookie from Google sign-in and `pdpaConsent: true`.
 - `email`, `student_id`, `year` and `faculty` come from the verified Google account, not the form.
 - `user_type`: `eng_student` or `chula_student` for `@student.chula.ac.th` (by faculty). Any other account picks `chula_staff`, `chula_alumni` or `other` on the form; `GET /api/v1/signup/prefill` tells the form to pre-select `chula_staff` for `@chula.ac.th`.
-- The open round comes from `site_settings`: `external` when `round_chula_open` and `round_external_open` are on, else `chula` when `round_chula_open` is on, else `eng` when `round_eng_open` is on, else closed.
-- Who may sign up: `eng_student` from the eng round on, `chula_student` from the chula round on, `chula_staff`, `chula_alumni` and `other` only in the external round. Anyone else gets `403 REGISTRATION_CLOSED`.
-- `round` is the open round at sign-up. Students can't be `external`, so a student who signs up in the external round gets `chula`.
+- The open round comes from `site_settings`, as a registration phase (see `site_settings` below): `all` when `round_chula_open` and `round_external_open` are on, else `chula` when `round_chula_open` is on, else `eng` when `round_eng_open` is on, else `closed`.
+- Who may sign up: `eng_student` from phase `eng` on, `chula_student` from phase `chula` on, `chula_staff`, `chula_alumni` and `other` only in phase `all`. Anyone else gets `403 REGISTRATION_CLOSED`.
+- `round` is the open round at sign-up (`eng`, `chula` or `external`; phase `all` stores `external`). Students can't be `external`, so a student who signs up in phase `all` gets `chula`.
 - A second sign-up for the same email or student id gets `409 ALREADY_SIGNED_UP`.
 - The form does not take an invite code yet, and `invite_code` comes from a placeholder generator. Both switch to the invite module when it is merged.
 
@@ -387,7 +387,7 @@ A single row (`CHECK (id = 1)`) holding every admin switch and number. The migra
 | `round_eng_open` | false | Engineering early-bird registration (`round = eng`) |
 | `round_chula_open` | false | Chula registration (`round = chula`) |
 | `round_external_open` | false | Gmail / outside registration (`round = external`). Only works while `round_chula_open` is on |
-| `group_rank_page_open` | false | Group Rank page visible |
+| `group_rank_page_open` | false | Group Rank page visible. The page is open only when this is on and the registration phase is `eng`. In `closed`, `chula` and `all` it is closed |
 | `reward_page_open` | false | Reward page visible |
 | `map_page_open` | false | Map page visible |
 | `eng_inviter_points` | 2 | Points to the inviter when the inviter is an `eng_student` |
@@ -404,3 +404,7 @@ A single row (`CHECK (id = 1)`) holding every admin switch and number. The migra
 | `scan_open` | false | Staff can scan at activities |
 | `registration_target` | 12000 | Sign-up target. Returned as `target` by `GET /api/v1/admin/dashboard` |
 | `updated_at` | now() | Last change |
+
+**Registration phase.** The API never shows the three `round_*_open` columns. It shows one phase, made from them by `settings.PhaseOf` (`internal/feature/settings/rules.go`): `all` when `round_chula_open` and `round_external_open` are on, else `chula` when `round_chula_open` is on, else `eng` when `round_eng_open` is on, else `closed`. So `round_external_open` alone means `closed`, and `round_chula_open` alone means `chula`. Setting a phase (`settings.Rounds`) writes all three columns, and each phase includes the ones before it: `closed` = off, off, off · `eng` = on, off, off · `chula` = on, on, off · `all` = on, on, on.
+
+**Admin settings** (`GET` and `PATCH /api/v1/admin/settings`, `internal/feature/dashboard`) are admin only, with the same 401 and 403 as the dashboard. Both return `registrationPhase` (`closed`, `eng`, `chula`, `all`), `groupRankPageOpen` and `rewardPageOpen`. `PATCH` takes any of the three fields, changes only those, and answers 422 `VALIDATION_FAILED` for an unknown phase. The trigger sets `updated_at`.
