@@ -15,6 +15,8 @@ const (
 	typeChulaAlumni  = "chula_alumni"
 	typeOther        = "other"
 
+	registrationClosedDetail = "Registration is not open for your account yet."
+
 	roundEng      = "eng"
 	roundChula    = "chula"
 	roundExternal = "external"
@@ -55,7 +57,7 @@ func Decide(id auth.Identity, open OpenRounds, f Form) (Decision, error) {
 
 	round, ok := roundFor(userType, currentRound(open))
 	if !ok {
-		return Decision{}, apierr.New(apierr.CodeRegistrationClosed, "Registration is not open for your account yet.")
+		return Decision{}, apierr.New(apierr.CodeRegistrationClosed, registrationClosedDetail)
 	}
 	return Decision{UserType: userType, Round: round}, nil
 }

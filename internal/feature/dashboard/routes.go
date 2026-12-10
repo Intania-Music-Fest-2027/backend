@@ -7,7 +7,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/Intania-Music-Fest-2027/backend/internal/feature/auth"
+	"github.com/Intania-Music-Fest-2027/backend/internal/infra/apierr"
 )
 
 type dashboardOutput struct {
@@ -32,24 +32,20 @@ type dayCountRow struct {
 	Count int    `json:"count" doc:"Users who signed up on this day"`
 }
 
-func Register(admin huma.API, svc *Service, authSvc *auth.Service) {
-	huma.Register(admin, huma.Operation{
+func Register(admin huma.API, svc *Service) {
+	huma.Register(admin, apierr.WithErrors(huma.Operation{
 		OperationID: "admin-dashboard",
 		Method:      http.MethodGet,
 		Path:        "/dashboard",
 		Summary:     "Show sign-up statistics",
 		Description: "Admin only. Returns 401 UNAUTHORIZED when not signed in, and 403 FORBIDDEN when the signed-in user is not an admin (staff are denied too).",
 		Tags:        []string{"dashboard"},
-		Errors:      []int{http.StatusUnauthorized, http.StatusForbidden},
 		Responses: map[string]*huma.Response{
 			"200": {Content: map[string]*huma.MediaType{
 				"application/json": {Examples: dashboardExamples()},
 			}},
 		},
-	}, func(ctx context.Context, _ *struct{}) (*dashboardOutput, error) {
-		if err := authSvc.RequireAdmin(ctx); err != nil {
-			return nil, err
-		}
+	}), func(ctx context.Context, _ *struct{}) (*dashboardOutput, error) {
 		sum, err := svc.Summary(ctx)
 		if err != nil {
 			return nil, err

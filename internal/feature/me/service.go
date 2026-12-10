@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Intania-Music-Fest-2027/backend/internal/db"
+	"github.com/Intania-Music-Fest-2027/backend/internal/feature/auth"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/apierr"
 )
 
@@ -59,5 +60,5 @@ func (s *Service) Update(ctx context.Context, userID uuid.UUID, p ProfileUpdate)
 }
 
 func errAccountGone() error {
-	return apierr.New(apierr.CodeUnauthorized, "Your account no longer exists. Sign in again.")
+	return apierr.New(apierr.CodeUnauthorized, auth.AccountGoneDetail)
 }

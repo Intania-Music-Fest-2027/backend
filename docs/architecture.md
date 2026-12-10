@@ -62,8 +62,20 @@ Module `auth`. Google sign-in (OpenID Connect) is the only login.
 - Cookies are HMAC-signed with `SESSION_SECRET`, `HttpOnly`, `SameSite=Lax`, and `Secure` in prod. Each cookie kind is signed with its own purpose, so one kind can't be used as another.
 - The session holds only the user id. Read the role from the database when you need it.
 - Sessions are not stored, so logout only clears the cookie. A copied cookie stays valid until it expires.
-- `auth.Service.Middleware` reads the cookies on every request. Handlers call `auth.UserID(ctx)` (signed in) or `auth.PendingEmail(ctx)` (passed Google, not signed up yet). Both return a 401 `UNAUTHORIZED` error when the cookie is missing, expired, or tampered with.
-- Admin-only endpoints call `authSvc.RequireAdmin(ctx)` first in the handler (`authSvc` is the `*auth.Service`, passed to `Register`). It returns 401 `UNAUTHORIZED` when signed out or when the session user no longer exists, and 403 `FORBIDDEN` when `users.role` is not `admin` (staff are denied too). It reads the role from the database on every call. The `/api/v1/admin` group has no auth middleware.
+- `auth.Service.SessionMiddleware` (chi) reads the cookies on every request and puts the user id and the pending email in the context. It never rejects a request. Handlers read them with `auth.UserID(ctx)` and `auth.PendingEmail(ctx)` when they need the data. They do not use them as the access check.
+- Access is set by the group a route is registered on. `registerRoutes` in `internal/app/app.go` is the single route table: it creates the groups with `authSvc.Group(api, level, prefixes...)` (`auth/access.go`) and passes each module the group that matches its routes. `Group` attaches a Huma group middleware (the check) and a group modifier (the OpenAPI `security`, the level, and the 401 and 403 error docs of the level) at the moment the group is created, so nothing registered on it can skip them and registration order does not matter. Modules call plain `huma.Register(group, apierr.WithErrors(op, docs...), handler)`. The level is stored as the OpenAPI `security` of the operation, so `/docs` shows the lock.
+
+  | Level | OpenAPI `security` | Who passes | Denied with |
+  |---|---|---|---|
+  | `LevelNone` | `[]` | anyone | |
+  | `LevelUser` | `session` | a valid `imf_session` cookie (no database query) | 401 `UNAUTHORIZED` |
+  | `LevelAdmin` | `session` with scope `admin` | a valid session whose `users.role` is `admin` (staff are denied too) | 401 `UNAUTHORIZED` (signed out, or the session user no longer exists), 403 `FORBIDDEN` |
+  | `LevelPending` | `signup` | a valid `imf_signup` cookie (passed Google, not signed up yet) | 401 `UNAUTHORIZED` |
+
+- The group middleware of a `LevelUser`, `LevelAdmin` or `LevelPending` group runs before Huma reads and validates the body (Huma wraps the whole input handling with the middlewares of the API or group the route is registered on), so a signed-out caller gets 401 even when the body is invalid. The role is read from the database on every `LevelAdmin` request (`Service.RequireAdmin`), never stored in the cookie. A database error becomes a 500 with the generic detail. It writes the same problem+json as a handler error. Router-level 404 and 405 and `/docs` do not reach it.
+- An operation registered outside an auth group (on the root API or on a plain `huma.NewGroup`) has no check, so the guard is `auth.CheckAccess(api)`. `app.New` runs it after all routes are registered. It panics with the list of operations that were not registered through an `authSvc.Group`, so the server does not start. All groups share one OpenAPI document, so it covers every route. It skips Hidden operations: do not use `Hidden`.
+- Do not nest `authSvc.Group` inside another auth group. The outer group's modifier runs last and overwrites the inner `security`, so the docs show the outer level while the check still enforces both. Create every auth group from `api` in `registerRoutes`.
+- The group also adds the auth codes of the level to the operation's error docs (401 for every level except none, 403 `FORBIDDEN` for admin). Do not list them again.
 - `auth.OIDC` is the external edge. `auth.Google` is the real one; tests use `apptest.FakeOIDC`.
 
 ## Not built yet

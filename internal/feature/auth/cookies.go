@@ -21,7 +21,7 @@ type userIDKey struct{}
 
 type pendingEmailKey struct{}
 
-func (s *Service) Middleware(next http.Handler) http.Handler {
+func (s *Service) SessionMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		if c, err := r.Cookie(sessionCookie); err == nil {
@@ -41,7 +41,7 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 func UserID(ctx context.Context) (uuid.UUID, error) {
 	id, ok := ctx.Value(userIDKey{}).(uuid.UUID)
 	if !ok {
-		return uuid.Nil, apierr.New(apierr.CodeUnauthorized, "You are not signed in.")
+		return uuid.Nil, apierr.New(apierr.CodeUnauthorized, NotSignedInDetail)
 	}
 	return id, nil
 }
@@ -49,7 +49,7 @@ func UserID(ctx context.Context) (uuid.UUID, error) {
 func PendingEmail(ctx context.Context) (string, error) {
 	email, ok := ctx.Value(pendingEmailKey{}).(string)
 	if !ok {
-		return "", apierr.New(apierr.CodeUnauthorized, "Sign in with Google before signing up.")
+		return "", apierr.New(apierr.CodeUnauthorized, SignInBeforeSignUpDetail)
 	}
 	return email, nil
 }

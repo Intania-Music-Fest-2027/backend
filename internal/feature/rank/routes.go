@@ -6,7 +6,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/Intania-Music-Fest-2027/backend/internal/feature/auth"
+	"github.com/Intania-Music-Fest-2027/backend/internal/infra/apierr"
 )
 
 type groupsOutput struct {
@@ -22,18 +22,14 @@ type groupRow struct {
 }
 
 func Register(v1 huma.API, svc *Service) {
-	huma.Register(v1, huma.Operation{
+	huma.Register(v1, apierr.WithErrors(huma.Operation{
 		OperationID: "rank-groups",
 		Method:      http.MethodGet,
 		Path:        "/rank/groups",
 		Summary:     "List engineering groups ranked by sign-ups",
 		Description: "Lists all 18 engineering groups ranked by how many users signed up in each. Groups with the same count share a rank (1, 2, 2, 2, 5). Requires a signed-in user, else 401 UNAUTHORIZED. Returns 403 RANK_CLOSED while the group rank is closed.",
 		Tags:        []string{"rank"},
-		Errors:      []int{http.StatusUnauthorized, http.StatusForbidden},
-	}, func(ctx context.Context, _ *struct{}) (*groupsOutput, error) {
-		if _, err := auth.UserID(ctx); err != nil {
-			return nil, err
-		}
+	}, apierr.NewDoc(apierr.CodeRankClosed, closedDetail)), func(ctx context.Context, _ *struct{}) (*groupsOutput, error) {
 		rows, err := svc.Groups(ctx)
 		if err != nil {
 			return nil, err

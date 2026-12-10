@@ -38,7 +38,7 @@ type logoutOutput struct {
 }
 
 func Register(v1 huma.API, svc *Service, frontendURL string) {
-	huma.Register(v1, huma.Operation{
+	huma.Register(v1, apierr.WithErrors(huma.Operation{
 		OperationID:   "auth-google-login",
 		Method:        http.MethodGet,
 		Path:          "/auth/google/login",
@@ -46,12 +46,12 @@ func Register(v1 huma.API, svc *Service, frontendURL string) {
 		Description:   "Open this URL in the browser (a full page load, not fetch). It redirects to Google.",
 		Tags:          []string{"auth"},
 		DefaultStatus: http.StatusFound,
-	}, func(_ context.Context, in *loginInput) (*redirectOutput, error) {
+	}, apierr.ValidationDoc(huma.ErrorDetail{Message: "expected value to be one of \"student, other\"", Location: "query.account", Value: "everyone"})), func(_ context.Context, in *loginInput) (*redirectOutput, error) {
 		authURL, cookie := svc.StartLogin(in.Account == "student")
 		return &redirectOutput{Location: authURL, SetCookie: []http.Cookie{cookie}}, nil
 	})
 
-	huma.Register(v1, huma.Operation{
+	huma.Register(v1, apierr.WithErrors(huma.Operation{
 		OperationID: "auth-google-callback",
 		Method:      http.MethodGet,
 		Path:        "/auth/callback/google",
@@ -61,7 +61,7 @@ func Register(v1 huma.API, svc *Service, frontendURL string) {
 			"On failure the browser is sent to " + frontendLoginPath + "?error=CODE, where CODE is LOGIN_FAILED or STUDENT_ID_INVALID.",
 		Tags:          []string{"auth"},
 		DefaultStatus: http.StatusFound,
-	}, func(ctx context.Context, in *callbackInput) (*redirectOutput, error) {
+	}), func(ctx context.Context, in *callbackInput) (*redirectOutput, error) {
 		out := &redirectOutput{SetCookie: []http.Cookie{svc.clearOAuthCookie()}}
 		cookie, newUser, err := svc.FinishLogin(ctx, in.OAuth, in.State, in.Code)
 		var p *apierr.Problem
@@ -81,7 +81,7 @@ func Register(v1 huma.API, svc *Service, frontendURL string) {
 		return out, nil
 	})
 
-	huma.Register(v1, huma.Operation{
+	huma.Register(v1, apierr.WithErrors(huma.Operation{
 		OperationID:   "auth-logout",
 		Method:        http.MethodPost,
 		Path:          "/auth/logout",
@@ -89,7 +89,7 @@ func Register(v1 huma.API, svc *Service, frontendURL string) {
 		Description:   "Clears the session and sign-up cookies. Always succeeds.",
 		Tags:          []string{"auth"},
 		DefaultStatus: http.StatusNoContent,
-	}, func(context.Context, *struct{}) (*logoutOutput, error) {
+	}), func(context.Context, *struct{}) (*logoutOutput, error) {
 		return &logoutOutput{SetCookie: []http.Cookie{svc.ClearSessionCookie(), svc.ClearPendingCookie()}}, nil
 	})
 }

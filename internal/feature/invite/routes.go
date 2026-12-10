@@ -5,6 +5,8 @@ import (
 	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/Intania-Music-Fest-2027/backend/internal/infra/apierr"
 )
 
 type previewInput struct {
@@ -19,15 +21,15 @@ type previewOutput struct {
 }
 
 // TODO: register GET /me/invite (Service.Summary) when the auth module exists
-func Register(v1 huma.API, svc *Service) {
-	huma.Register(v1, huma.Operation{
+func Register(public huma.API, svc *Service) {
+	huma.Register(public, apierr.WithErrors(huma.Operation{
 		OperationID: "invite-preview",
 		Method:      http.MethodGet,
 		Path:        "/invite/{code}",
 		Summary:     "Check an invite code before sign-up",
 		Description: "Returns 200 for both known and unknown codes, so the endpoint cannot be used to tell which codes exist.",
 		Tags:        []string{"invite"},
-	}, func(ctx context.Context, in *previewInput) (*previewOutput, error) {
+	}, apierr.ValidationDoc(huma.ErrorDetail{Message: "expected string to match pattern ^[0-9A-Za-z]{6}$", Location: "path.code", Value: "abc"})), func(ctx context.Context, in *previewInput) (*previewOutput, error) {
 		p, err := svc.Preview(ctx, in.Code)
 		if err != nil {
 			return nil, err
