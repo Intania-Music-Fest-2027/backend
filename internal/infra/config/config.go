@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -18,7 +19,18 @@ type Config struct {
 	Port        int
 	DatabaseURL string
 	CORSOrigins []string
+	FrontendURL string
+
+	SessionSecret      string
+	GoogleClientID     string
+	GoogleClientSecret string
+	GoogleRedirectURL  string
 }
+
+const (
+	devSessionSecret     = "dev-only-session-secret-not-for-prod"
+	minSessionSecretSize = 32
+)
 
 func (c Config) IsProd() bool { return c.Env == EnvProd }
 
@@ -50,6 +62,44 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		if o = strings.TrimSpace(o); o != "" {
 			cfg.CORSOrigins = append(cfg.CORSOrigins, o)
 		}
+	}
+
+	cfg.FrontendURL = strings.TrimRight(get("FRONTEND_URL", ""), "/")
+	switch {
+	case cfg.FrontendURL == "" && cfg.Env == EnvProd:
+		problems = append(problems, errors.New("FRONTEND_URL is required in prod"))
+	case cfg.FrontendURL == "":
+		cfg.FrontendURL = "http://localhost:3000"
+	default:
+		if u, err := url.Parse(cfg.FrontendURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
+			problems = append(problems, fmt.Errorf("FRONTEND_URL must be an http or https URL without a query or fragment, got %q", cfg.FrontendURL))
+		}
+	}
+
+	cfg.SessionSecret = get("SESSION_SECRET", "")
+	switch {
+	case cfg.SessionSecret == "" && cfg.Env != EnvProd:
+		cfg.SessionSecret = devSessionSecret
+	case len(cfg.SessionSecret) < minSessionSecretSize:
+		problems = append(problems, fmt.Errorf("SESSION_SECRET must be at least %d characters (required in prod)", minSessionSecretSize))
+	}
+
+	cfg.GoogleClientID = get("GOOGLE_CLIENT_ID", "")
+	cfg.GoogleClientSecret = get("GOOGLE_CLIENT_SECRET", "")
+	cfg.GoogleRedirectURL = get("GOOGLE_REDIRECT_URL", "")
+	if cfg.Env == EnvProd {
+		for _, v := range []struct{ name, value string }{
+			{"GOOGLE_CLIENT_ID", cfg.GoogleClientID},
+			{"GOOGLE_CLIENT_SECRET", cfg.GoogleClientSecret},
+			{"GOOGLE_REDIRECT_URL", cfg.GoogleRedirectURL},
+		} {
+			if v.value == "" {
+				problems = append(problems, fmt.Errorf("%s is required in prod", v.name))
+			}
+		}
+	}
+	if cfg.GoogleRedirectURL == "" && cfg.Env != EnvProd {
+		cfg.GoogleRedirectURL = "http://localhost:" + port + "/api/v1/auth/callback/google"
 	}
 
 	if len(problems) > 0 {

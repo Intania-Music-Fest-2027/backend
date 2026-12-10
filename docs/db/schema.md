@@ -194,7 +194,7 @@ Everyone who has signed up, including staff and admins. A row is created only wh
 | `first_name`, `last_name`, `nickname` | varchar | `nickname` is optional |
 | `phone` | varchar(10) | Digits only |
 | `gender` | text | `male` / `female` / `lgbtq` / `unspecified`, validated by the backend |
-| `eng_group` | text | Engineering group: `A`–`T` and `Dog` (21 groups), validated by the backend. Only for `eng_student` |
+| `eng_group` | text | Engineering group: `A`–`T` without `D`, `I`, `O`, plus `Dog` (18 groups), validated by the backend. Only for `eng_student` |
 | `invite_code` | char(6) UK | This user's own invite code: 6 chars `0-9A-Z`, upper-case, validated by the backend. Generated without look-alike characters (`0 O 1 I L`) |
 | `invited_by` | uuid FK → users | Whose invite code this user entered on the sign-up form. Only set at sign-up (or by an admin). **on delete: set null** |
 | `eng_granted` | boolean | Admin manually granted ENG reward access |
@@ -204,6 +204,15 @@ Everyone who has signed up, including staff and admins. A row is created only wh
 | `updated_at` | timestamptz | Last profile edit |
 
 **Invite codes** are always on (no switch). A user enters at most one invite code, only on the sign-up form. One person's code can be used by any number of people, and both sides get points (`eng_*_points` if the inviter is an `eng_student`, otherwise `other_*_points`). Admin codes (`codes`) are separate and can be limited with `max_users`.
+
+**Sign-up** (`POST /api/v1/signup`, `internal/feature/signup`) creates the row. It needs the sign-up cookie from Google sign-in and `pdpaConsent: true`.
+- `email`, `student_id`, `year` and `faculty` come from the verified Google account, not the form.
+- `user_type`: `eng_student` or `chula_student` for `@student.chula.ac.th` (by faculty). Any other account picks `chula_staff`, `chula_alumni` or `other` on the form; `GET /api/v1/signup/prefill` tells the form to pre-select `chula_staff` for `@chula.ac.th`.
+- The open round comes from `site_settings`: `external` when `round_chula_open` and `round_external_open` are on, else `chula` when `round_chula_open` is on, else `eng` when `round_eng_open` is on, else closed.
+- Who may sign up: `eng_student` from the eng round on, `chula_student` from the chula round on, `chula_staff`, `chula_alumni` and `other` only in the external round. Anyone else gets `403 REGISTRATION_CLOSED`.
+- `round` is the open round at sign-up. Students can't be `external`, so a student who signs up in the external round gets `chula`.
+- A second sign-up for the same email or student id gets `409 ALREADY_SIGNED_UP`.
+- The form does not take an invite code yet, and `invite_code` comes from a placeholder generator. Both switch to the invite module when it is merged.
 
 **ENG reward access** isn't a column. A user has it if any of these is true:
 - `user_type = eng_student`
@@ -221,8 +230,6 @@ Everyone who has signed up, including staff and admins. A row is created only wh
 - `round = eng` → `user_type = eng_student`
 
 **Indexes:** `invited_by` · `created_at` · `eng_group`
-
-**Group Rank** (`GET /api/v1/rank/groups`, public) counts `users` rows per `eng_group`. It always lists the 21 groups in this order: `A` to `T`, then `Dog`. A group with no users has 0 members. An `eng_group` value that is not in this list is ignored. The list is sorted by members, highest first. Groups with the same members share a rank with RANK semantics (1, 2, 2, 4). Inside a tie, the list order is kept. The endpoint returns `403 RANK_CLOSED` while `site_settings.group_rank_page_open` is off.
 
 **Dashboard** (`GET /api/v1/admin/dashboard`) counts only `users.role = 'user'`. Staff and admins are left out of every number. A user with `invited_by` set counts as invited even if the inviter is staff or an admin. All numbers are raw counts and come from one read-only `REPEATABLE READ` transaction, so they share one snapshot. `target` is `site_settings.registration_target`.
 - `by_gender`: always `male`, `female`, `lgbtq`, `unspecified`, in this order, 0 when empty. Another `gender` value is ignored.
@@ -381,7 +388,7 @@ A single row (`CHECK (id = 1)`) holding every admin switch and number. The migra
 | `round_eng_open` | false | Engineering early-bird registration (`round = eng`) |
 | `round_chula_open` | false | Chula registration (`round = chula`) |
 | `round_external_open` | false | Gmail / outside registration (`round = external`). Only works while `round_chula_open` is on |
-| `group_rank_page_open` | false | Group Rank page visible. While off, `GET /api/v1/rank/groups` returns 403 `RANK_CLOSED` |
+| `group_rank_page_open` | false | Group Rank page visible |
 | `reward_page_open` | false | Reward page visible |
 | `map_page_open` | false | Map page visible |
 | `eng_inviter_points` | 2 | Points to the inviter when the inviter is an `eng_student` |

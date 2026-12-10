@@ -24,6 +24,7 @@ The hard rules in [AGENTS.md](../AGENTS.md) also apply. This file adds the detai
 - In a 4xx response, a plain error is dropped. Only `huma.ErrorDetail` entries (for example one per invalid field) reach the client.
 - Huma's own errors (for example `huma.Error409Conflict`) also become problem+json, with a code derived from the status.
 - Router 404 and 405 and panics use `apierr.Write(w, apierr.CodeX, detail)`.
+- A handler that answers with a redirect instead of an error body (the Google callback) logs a non-apierr error with `apierr.LogUnhandled(ctx, err)`, the same `unhandled_error` line.
 - `/readyz` is a Huma operation. When the database is down, it returns `apierr.New(apierr.CodeNotReady, ...)`, which Huma writes as `application/problem+json` with status 503.
 
 ## Database
@@ -31,6 +32,7 @@ The hard rules in [AGENTS.md](../AGENTS.md) also apply. This file adds the detai
 - Create migrations with `make migration name=xxx` (sequential numbers). How they run: [deploy.md](deploy.md).
 - Seeds in `db/seeds/` are for local dev only. `make seed` runs them with goose `-no-versioning`, so they are not recorded in `goose_db_version`. Every run resets the data first.
 - Set the pool size in `DATABASE_URL` with `pool_max_conns`.
+- To turn a duplicate row into a client error, check `pgx.UniqueViolation(err)` (`internal/infra/pgx`). It returns the constraint name, so you can tell which unique key was hit.
 - Daily charts group by `Asia/Bangkok`.
 - Table and field meanings: [db/schema.md](db/schema.md).
 
