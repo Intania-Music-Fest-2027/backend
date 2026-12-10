@@ -55,6 +55,5 @@ Each feature is one package, `internal/feature/<module>/`. Create it only when y
 Add these with the first module that needs them:
 
 - a `Clock` interface, with a fake for tests
-- Postgres `23505` (unique violation) mapping
 - a transaction helper
 - a template test database, if tests get slow

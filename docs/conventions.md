@@ -32,6 +32,7 @@ The hard rules in [AGENTS.md](../AGENTS.md) also apply. This file adds the detai
 - Seeds in `db/seeds/` are for local dev only. `make seed` runs them with goose `-no-versioning`, so they are not recorded in `goose_db_version`. Every run resets the data first.
 - Set the pool size in `DATABASE_URL` with `pool_max_conns`.
 - Daily charts group by `Asia/Bangkok`.
+- Detect a unique violation with `pgx.IsUniqueViolation(err, constraint)` from `internal/infra/pgx`. Match on the constraint name, for example `scans_idempotency_key_key`, never on the error text.
 - Table and field meanings: [db/schema.md](db/schema.md).
 
 ## Config
