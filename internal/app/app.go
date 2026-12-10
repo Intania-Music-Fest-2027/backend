@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Intania-Music-Fest-2027/backend/internal/feature/activities"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/rank"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/settings"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/apierr"
@@ -61,6 +62,8 @@ func registerRoutes(v1, admin huma.API, deps Deps) {
 	settingsSvc := settings.NewService(deps.Pool)
 	rankSvc := rank.NewService(deps.Pool, settingsSvc)
 	rank.Register(v1, rankSvc)
+	activitiesSvc := activities.NewService(deps.Pool, activities.RejectAllQR{})
+	activities.Register(v1, activitiesSvc)
 }
 
 type healthOutput struct {
