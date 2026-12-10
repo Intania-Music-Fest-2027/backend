@@ -3,6 +3,7 @@ package signup
 import (
 	"context"
 	"net/http"
+	"slices"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -42,15 +43,14 @@ type prefillOutput struct {
 }
 
 func Register(v1 huma.API, svc *Service, authSvc *auth.Service) {
-	huma.Register(v1, huma.Operation{
+	huma.Register(v1, apierr.WithErrors(huma.Operation{
 		OperationID: "signup-prefill",
 		Method:      http.MethodGet,
 		Path:        "/signup/prefill",
 		Summary:     "Get what the sign-up form knows from the Google account",
 		Description: "Needs the sign-up cookie from the Google callback. Use it to fill and pre-select the sign-up form.",
 		Tags:        []string{"signup"},
-		Errors:      []int{http.StatusUnauthorized, http.StatusForbidden},
-	}, func(ctx context.Context, _ *struct{}) (*prefillOutput, error) {
+	}), func(ctx context.Context, _ *struct{}) (*prefillOutput, error) {
 		email, err := auth.PendingEmail(ctx)
 		if err != nil {
 			return nil, err
@@ -71,7 +71,7 @@ func Register(v1 huma.API, svc *Service, authSvc *auth.Service) {
 		return out, nil
 	})
 
-	huma.Register(v1, huma.Operation{
+	huma.Register(v1, apierr.WithErrors(huma.Operation{
 		OperationID: "signup",
 		Method:      http.MethodPost,
 		Path:        "/signup",
@@ -80,8 +80,13 @@ func Register(v1 huma.API, svc *Service, authSvc *auth.Service) {
 			"On success the user is signed in: the session cookie is set and the sign-up cookie is cleared.",
 		Tags:          []string{"signup"},
 		DefaultStatus: http.StatusCreated,
-		Errors:        []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusConflict},
-	}, func(ctx context.Context, in *signupInput) (*signupOutput, error) {
+	}, slices.Concat(
+		[]apierr.Doc{
+			apierr.NewDoc(apierr.CodeRegistrationClosed, registrationClosedDetail),
+			apierr.NewDoc(apierr.CodeAlreadySignedUp, alreadySignedUpDetail),
+		},
+		apierr.BodyDocs(huma.ErrorDetail{Message: "expected string to be 10 digits starting with 0", Location: "body.phone", Value: "12345"}),
+	)...), func(ctx context.Context, in *signupInput) (*signupOutput, error) {
 		email, err := auth.PendingEmail(ctx)
 		if err != nil {
 			return nil, err

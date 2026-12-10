@@ -17,6 +17,8 @@ import (
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/pgx"
 )
 
+const alreadySignedUpDetail = "This account has already signed up."
+
 type Service struct {
 	pool     *pgxpool.Pool
 	settings *settings.Service
@@ -101,7 +103,7 @@ func (s *Service) SignUp(ctx context.Context, email string, in Input) (db.User, 
 
 	u, err := db.New(s.pool).CreateUser(ctx, params)
 	if c, ok := pgx.UniqueViolation(err); ok && (c == "users_email_key" || c == "users_student_id_key") {
-		return db.User{}, apierr.New(apierr.CodeAlreadySignedUp, "This account has already signed up.")
+		return db.User{}, apierr.New(apierr.CodeAlreadySignedUp, alreadySignedUpDetail)
 	}
 	if err != nil {
 		return db.User{}, fmt.Errorf("create user: %w", err)

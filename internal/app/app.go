@@ -42,7 +42,7 @@ func New(cfg config.Config, deps Deps) http.Handler {
 	r.Use(httpx.Recoverer(deps.Logger))
 	r.Use(httpx.CORS(cfg.CORSOrigins))
 	authSvc := auth.NewService(deps.Pool, deps.OIDC, auth.Config{SessionSecret: cfg.SessionSecret, SecureCookies: cfg.IsProd()})
-	r.Use(authSvc.Middleware)
+	r.Use(authSvc.SessionMiddleware)
 
 	r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
 		apierr.Write(w, apierr.CodeNotFound, "The resource was not found.")
@@ -52,10 +52,9 @@ func New(cfg config.Config, deps Deps) http.Handler {
 	})
 
 	api := humachi.New(r, apiConfig(cfg))
-	registerHealth(api, deps.Pool)
-	v1 := huma.NewGroup(api, "/api/v1")
-	admin := huma.NewGroup(api, "/api/v1/admin")
-	registerRoutes(cfg, v1, admin, deps, authSvc)
+	api.OpenAPI().Components.SecuritySchemes = auth.SecuritySchemes()
+	registerRoutes(cfg, api, deps, authSvc)
+	auth.CheckAccess(api)
 
 	return r
 }
@@ -71,18 +70,30 @@ func apiConfig(cfg config.Config) huma.Config {
 	return c
 }
 
-func registerRoutes(cfg config.Config, v1, admin huma.API, deps Deps, authSvc *auth.Service) {
-	auth.Register(v1, authSvc, cfg.FrontendURL)
-	me.Register(v1, me.NewService(deps.Pool))
+func registerRoutes(cfg config.Config, api huma.API, deps Deps, authSvc *auth.Service) {
+	root := authSvc.Group(api, auth.LevelNone)
+	public := authSvc.Group(api, auth.LevelNone, "/api/v1")
+	user := authSvc.Group(api, auth.LevelUser, "/api/v1")
+	pending := authSvc.Group(api, auth.LevelPending, "/api/v1")
+	admin := authSvc.Group(api, auth.LevelAdmin, "/api/v1/admin")
+
 	settingsSvc := settings.NewService(deps.Pool)
-	rankSvc := rank.NewService(deps.Pool, settingsSvc)
-	rank.Register(v1, rankSvc)
-	dashboardSvc := dashboard.NewService(deps.Pool)
-	dashboard.Register(admin, dashboardSvc, authSvc)
-	signup.Register(v1, signup.NewService(deps.Pool, settingsSvc), authSvc)
-	inviteSvc := invite.NewService(deps.Pool, cfg.FrontendURL)
-	invite.Register(v1, inviteSvc)
+
+	registerHealth(root, deps.Pool)
+
+	auth.Register(public, authSvc, cfg.FrontendURL)
+
+	me.Register(user, me.NewService(deps.Pool))
+	rank.Register(user, rank.NewService(deps.Pool, settingsSvc))
+
+	signup.Register(pending, signup.NewService(deps.Pool, settingsSvc), authSvc)
+
+	invite.Register(public, invite.NewService(deps.Pool, cfg.FrontendURL))
+
+	dashboard.Register(admin, dashboard.NewService(deps.Pool))
 }
+
+const notReadyDetail = "The database is not reachable."
 
 type healthOutput struct {
 	Body struct {
@@ -97,29 +108,28 @@ func okOutput() *healthOutput {
 }
 
 func registerHealth(api huma.API, pool *pgxpool.Pool) {
-	huma.Register(api, huma.Operation{
+	huma.Register(api, apierr.WithErrors(huma.Operation{
 		OperationID: "healthz",
 		Method:      http.MethodGet,
 		Path:        "/healthz",
 		Summary:     "Check that the server is up",
 		Tags:        []string{"health"},
-	}, func(context.Context, *struct{}) (*healthOutput, error) {
+	}), func(context.Context, *struct{}) (*healthOutput, error) {
 		return okOutput(), nil
 	})
 
-	huma.Register(api, huma.Operation{
+	huma.Register(api, apierr.WithErrors(huma.Operation{
 		OperationID: "readyz",
 		Method:      http.MethodGet,
 		Path:        "/readyz",
 		Summary:     "Check that the server can reach the database",
 		Tags:        []string{"health"},
-		Errors:      []int{http.StatusServiceUnavailable},
-	}, func(ctx context.Context, _ *struct{}) (*healthOutput, error) {
+	}, apierr.NewDoc(apierr.CodeNotReady, notReadyDetail)), func(ctx context.Context, _ *struct{}) (*healthOutput, error) {
 		pingCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
 		if err := pool.Ping(pingCtx); err != nil {
 			slog.WarnContext(ctx, "readiness check failed", "error", err)
-			return nil, apierr.New(apierr.CodeNotReady, "The database is not reachable.")
+			return nil, apierr.New(apierr.CodeNotReady, notReadyDetail)
 		}
 		return okOutput(), nil
 	})
