@@ -13,6 +13,7 @@ import (
 
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/auth"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/dashboard"
+	"github.com/Intania-Music-Fest-2027/backend/internal/feature/invite"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/me"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/rank"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/settings"
@@ -79,6 +80,8 @@ func registerRoutes(cfg config.Config, v1, admin huma.API, deps Deps, authSvc *a
 	dashboardSvc := dashboard.NewService(deps.Pool)
 	dashboard.Register(admin, dashboardSvc, authSvc)
 	signup.Register(v1, signup.NewService(deps.Pool, settingsSvc), authSvc)
+	inviteSvc := invite.NewService(deps.Pool, cfg.FrontendURL)
+	invite.Register(v1, inviteSvc)
 }
 
 type healthOutput struct {
