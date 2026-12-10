@@ -14,6 +14,7 @@ import (
 
 	"github.com/Intania-Music-Fest-2027/backend/internal/app"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/auth"
+	"github.com/Intania-Music-Fest-2027/backend/internal/infra/clock"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/config"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/logging"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/pgx"
@@ -52,7 +53,7 @@ func run() error {
 
 	srv := &http.Server{
 		Addr:              ":" + strconv.Itoa(cfg.Port),
-		Handler:           app.New(cfg, app.Deps{Pool: pool, Logger: logger, OIDC: google}),
+		Handler:           app.New(cfg, app.Deps{Pool: pool, Logger: logger, Clock: clock.System{}, OIDC: google}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,

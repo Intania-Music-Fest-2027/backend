@@ -12,11 +12,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/auth"
+	"github.com/Intania-Music-Fest-2027/backend/internal/feature/dashboard"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/me"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/rank"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/settings"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/signup"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/apierr"
+	"github.com/Intania-Music-Fest-2027/backend/internal/infra/clock"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/config"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/httpx"
 )
@@ -24,11 +26,15 @@ import (
 type Deps struct {
 	Pool   *pgxpool.Pool
 	Logger *slog.Logger
+	Clock  clock.Clock
 	OIDC   auth.OIDC
 }
 
 func New(cfg config.Config, deps Deps) http.Handler {
 	apierr.Install()
+	if deps.Clock == nil {
+		deps.Clock = clock.System{}
+	}
 
 	r := chi.NewRouter()
 	r.Use(httpx.Logger(deps.Logger))
@@ -55,6 +61,7 @@ func New(cfg config.Config, deps Deps) http.Handler {
 
 func apiConfig(cfg config.Config) huma.Config {
 	c := huma.DefaultConfig("Intania Music Fest API", "1.0.0")
+	c.DocsRenderer = huma.DocsRendererScalar
 	if cfg.IsProd() {
 		c.DocsPath = ""
 		c.OpenAPIPath = ""
@@ -69,6 +76,8 @@ func registerRoutes(cfg config.Config, v1, admin huma.API, deps Deps, authSvc *a
 	settingsSvc := settings.NewService(deps.Pool)
 	rankSvc := rank.NewService(deps.Pool, settingsSvc)
 	rank.Register(v1, rankSvc)
+	dashboardSvc := dashboard.NewService(deps.Pool)
+	dashboard.Register(admin, dashboardSvc, authSvc)
 	signup.Register(v1, signup.NewService(deps.Pool, settingsSvc), authSvc)
 }
 

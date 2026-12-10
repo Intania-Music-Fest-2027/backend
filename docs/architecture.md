@@ -23,7 +23,7 @@ db/seeds/                   dev seed .sql files, run by make seed (localhost onl
 db/queries/                 sqlc .sql files, one per module
 internal/app/               app.New: router, middleware, Huma API, /healthz, /readyz, route groups
 internal/db/                sqlc output
-internal/infra/             config, apierr, httpx, pgx, logging
+internal/infra/             config, apierr, httpx, pgx, logging, clock
 internal/apptest/           test database and test server
 internal/feature/<module>/  one package per feature, created only when the feature is built
 ```
@@ -47,6 +47,7 @@ Each feature is one package, `internal/feature/<module>/`. Create it only when y
   - bottom: points, settings
   - middle: invite, rewards, codes, activities, rank, me, auth
   - top: signup, participants, dashboard, roles, attendance, ticket
+- Services that need the current time take a `clock.Clock` (`internal/infra/clock`) from `app.Deps`. `main` passes `clock.System{}`. `app.New` defaults a nil `Clock` to `clock.System{}`. Tests set a fixed time with `apptest.WithNow`. Only a service reads the clock. It passes the time to `rules.go`. No service uses the clock right now.
 - `main` and `internal/app` wire services with constructors. No globals for services.
 - Routes go under `/api/v1`. Admin routes go under `/api/v1/admin`. `/healthz` and `/readyz` are at the root.
 
@@ -62,12 +63,12 @@ Module `auth`. Google sign-in (OpenID Connect) is the only login.
 - The session holds only the user id. Read the role from the database when you need it.
 - Sessions are not stored, so logout only clears the cookie. A copied cookie stays valid until it expires.
 - `auth.Service.Middleware` reads the cookies on every request. Handlers call `auth.UserID(ctx)` (signed in) or `auth.PendingEmail(ctx)` (passed Google, not signed up yet). Both return a 401 `UNAUTHORIZED` error when the cookie is missing, expired, or tampered with.
+- Admin-only endpoints call `authSvc.RequireAdmin(ctx)` first in the handler (`authSvc` is the `*auth.Service`, passed to `Register`). It returns 401 `UNAUTHORIZED` when signed out or when the session user no longer exists, and 403 `FORBIDDEN` when `users.role` is not `admin` (staff are denied too). It reads the role from the database on every call. The `/api/v1/admin` group has no auth middleware.
 - `auth.OIDC` is the external edge. `auth.Google` is the real one; tests use `apptest.FakeOIDC`.
 
 ## Not built yet
 
 Add these with the first module that needs them:
 
-- a `Clock` interface, with a fake for tests
 - a transaction helper
 - a template test database, if tests get slow
