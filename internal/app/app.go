@@ -13,6 +13,7 @@ import (
 
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/auth"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/dashboard"
+	"github.com/Intania-Music-Fest-2027/backend/internal/feature/invite"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/me"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/rank"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/settings"
@@ -86,6 +87,8 @@ func registerRoutes(cfg config.Config, api huma.API, deps Deps, authSvc *auth.Se
 	rank.Register(user, rank.NewService(deps.Pool, settingsSvc))
 
 	signup.Register(pending, signup.NewService(deps.Pool, settingsSvc), authSvc)
+
+	invite.Register(public, invite.NewService(deps.Pool, cfg.FrontendURL))
 
 	dashboard.Register(admin, dashboard.NewService(deps.Pool), settingsSvc)
 }
