@@ -194,7 +194,7 @@ Everyone who has signed up, including staff and admins. A row is created only wh
 | `first_name`, `last_name`, `nickname` | varchar | `nickname` is optional |
 | `phone` | varchar(10) | Digits only |
 | `gender` | text | `male` / `female` / `lgbtq` / `unspecified`, validated by the backend |
-| `eng_group` | text | Engineering group: `A`–`T` and `Dog` (21 groups), validated by the backend. Only for `eng_student` |
+| `eng_group` | text | Engineering group: `A`–`T` without `D`, `I`, `O`, plus `Dog` (18 groups), validated by the backend. Only for `eng_student` |
 | `invite_code` | char(6) UK | This user's own invite code: 6 chars `0-9A-Z`, upper-case, validated by the backend. Generated without look-alike characters (`0 O 1 I L`) |
 | `invited_by` | uuid FK → users | Whose invite code this user entered on the sign-up form. Only set at sign-up (or by an admin). **on delete: set null** |
 | `eng_granted` | boolean | Admin manually granted ENG reward access |

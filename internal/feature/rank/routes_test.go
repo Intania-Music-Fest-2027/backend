@@ -72,12 +72,12 @@ func TestGroups_OpenRanksAllGroupsWithTies(t *testing.T) {
 
 	want := []rankedGroup{
 		{1, "A", 5}, {1, "C", 5}, {3, "F", 3}, {3, "H", 3}, {5, "M", 1},
-		{6, "B", 0}, {6, "D", 0}, {6, "E", 0}, {6, "G", 0}, {6, "I", 0}, {6, "J", 0},
-		{6, "K", 0}, {6, "L", 0}, {6, "N", 0}, {6, "O", 0}, {6, "P", 0}, {6, "Q", 0},
-		{6, "R", 0}, {6, "S", 0}, {6, "T", 0}, {6, "Dog", 0},
+		{6, "B", 0}, {6, "Dog", 0}, {6, "E", 0}, {6, "G", 0}, {6, "J", 0}, {6, "K", 0},
+		{6, "L", 0}, {6, "N", 0}, {6, "P", 0}, {6, "Q", 0}, {6, "R", 0}, {6, "S", 0},
+		{6, "T", 0},
 	}
-	if len(out.Groups) != 21 {
-		t.Fatalf("got %d groups, want 21: %s", len(out.Groups), body)
+	if len(out.Groups) != 18 {
+		t.Fatalf("got %d groups, want 18: %s", len(out.Groups), body)
 	}
 	if !slices.Equal(out.Groups, want) {
 		t.Errorf("groups %v\nwant %v", out.Groups, want)
@@ -92,9 +92,9 @@ func TestGroups_OpenNoSignUpsAllRankOne(t *testing.T) {
 	got := getOpenRanking(t, s)
 
 	want := []rankedGroup{
-		{1, "A", 0}, {1, "B", 0}, {1, "C", 0}, {1, "D", 0}, {1, "E", 0}, {1, "F", 0}, {1, "G", 0},
-		{1, "H", 0}, {1, "I", 0}, {1, "J", 0}, {1, "K", 0}, {1, "L", 0}, {1, "M", 0}, {1, "N", 0},
-		{1, "O", 0}, {1, "P", 0}, {1, "Q", 0}, {1, "R", 0}, {1, "S", 0}, {1, "T", 0}, {1, "Dog", 0},
+		{1, "A", 0}, {1, "B", 0}, {1, "C", 0}, {1, "Dog", 0}, {1, "E", 0}, {1, "F", 0},
+		{1, "G", 0}, {1, "H", 0}, {1, "J", 0}, {1, "K", 0}, {1, "L", 0}, {1, "M", 0},
+		{1, "N", 0}, {1, "P", 0}, {1, "Q", 0}, {1, "R", 0}, {1, "S", 0}, {1, "T", 0},
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("groups %v\nwant %v", got, want)
@@ -105,9 +105,9 @@ func TestGroups_OpenThreeWayTieLeavesGap(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
 	setSettings(t, s.Pool, true, true)
-	counts := map[string]int{"A": 4, "B": 4, "C": 4, "D": 2, "E": 1}
+	counts := map[string]int{"A": 4, "B": 4, "C": 4, "Dog": 2, "E": 1}
 	seq := 100
-	for _, group := range []string{"A", "B", "C", "D", "E"} {
+	for _, group := range []string{"A", "B", "C", "Dog", "E"} {
 		for range counts[group] {
 			seq++
 			insertEngUser(t, s.Pool, seq, group)
@@ -117,10 +117,9 @@ func TestGroups_OpenThreeWayTieLeavesGap(t *testing.T) {
 	got := getOpenRanking(t, s)
 
 	want := []rankedGroup{
-		{1, "A", 4}, {1, "B", 4}, {1, "C", 4}, {4, "D", 2}, {5, "E", 1},
-		{6, "F", 0}, {6, "G", 0}, {6, "H", 0}, {6, "I", 0}, {6, "J", 0}, {6, "K", 0}, {6, "L", 0},
-		{6, "M", 0}, {6, "N", 0}, {6, "O", 0}, {6, "P", 0}, {6, "Q", 0}, {6, "R", 0}, {6, "S", 0},
-		{6, "T", 0}, {6, "Dog", 0},
+		{1, "A", 4}, {1, "B", 4}, {1, "C", 4}, {4, "Dog", 2}, {5, "E", 1},
+		{6, "F", 0}, {6, "G", 0}, {6, "H", 0}, {6, "J", 0}, {6, "K", 0}, {6, "L", 0}, {6, "M", 0},
+		{6, "N", 0}, {6, "P", 0}, {6, "Q", 0}, {6, "R", 0}, {6, "S", 0}, {6, "T", 0},
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("groups %v\nwant %v", got, want)
@@ -266,8 +265,8 @@ func getOpenRanking(t *testing.T, s *apptest.Server) []rankedGroup {
 	if err := json.Unmarshal(body, &out); err != nil {
 		t.Fatalf("decode body %s: %v", body, err)
 	}
-	if len(out.Groups) != 21 {
-		t.Fatalf("got %d groups, want 21: %s", len(out.Groups), body)
+	if len(out.Groups) != 18 {
+		t.Fatalf("got %d groups, want 18: %s", len(out.Groups), body)
 	}
 	return out.Groups
 }

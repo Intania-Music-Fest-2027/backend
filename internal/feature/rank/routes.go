@@ -9,7 +9,7 @@ import (
 
 type groupsOutput struct {
 	Body struct {
-		Groups []groupRow `json:"groups" doc:"Engineering groups, best first. Always 21 entries"`
+		Groups []groupRow `json:"groups" doc:"Engineering groups, best first. Always 18 entries"`
 	}
 }
 
@@ -26,7 +26,7 @@ func Register(v1 huma.API, svc *Service) {
 		Method:      http.MethodGet,
 		Path:        "/rank/groups",
 		Summary:     "List engineering groups ranked by sign-ups",
-		Description: "Lists all 21 engineering groups ranked by how many users signed up in each. Groups with the same count share a rank (1, 2, 2, 2, 5). Returns 403 RANK_CLOSED while the group rank is closed.",
+		Description: "Lists all 18 engineering groups ranked by how many users signed up in each. Groups with the same count share a rank (1, 2, 2, 2, 5). Returns 403 RANK_CLOSED while the group rank is closed.",
 		Tags:        []string{"rank"},
 		Errors:      []int{http.StatusForbidden},
 	}, func(ctx context.Context, _ *struct{}) (*groupsOutput, error) {
