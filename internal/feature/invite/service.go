@@ -17,6 +17,8 @@ import (
 
 const newCodeAttempts = 5
 
+const NotFoundDetail = "The invite code does not exist."
+
 type Service struct {
 	pool        *pgxpool.Pool
 	frontendURL string
@@ -47,14 +49,6 @@ type Summary struct {
 	InviterNickname *string
 }
 
-func ParseCode(raw string) (string, error) {
-	code, ok := NormalizeCode(raw)
-	if !ok {
-		return "", apierr.New(apierr.CodeValidationFailed, "The invite code must be 6 letters or digits.")
-	}
-	return code, nil
-}
-
 func (s *Service) Apply(ctx context.Context, q *db.Queries, inviteeID uuid.UUID, rawCode string) (Result, error) {
 	code, err := ParseCode(rawCode)
 	if err != nil {
@@ -74,7 +68,7 @@ func (s *Service) Apply(ctx context.Context, q *db.Queries, inviteeID uuid.UUID,
 
 	inviter, err := q.GetInviterByCode(ctx, code)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return Result{}, apierr.New(apierr.CodeInviteNotFound, "The invite code does not exist.")
+		return Result{}, apierr.New(apierr.CodeInviteNotFound, NotFoundDetail)
 	}
 	if err != nil {
 		return Result{}, fmt.Errorf("get inviter by code: %w", err)

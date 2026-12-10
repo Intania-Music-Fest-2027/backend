@@ -3,10 +3,12 @@ package signup
 import (
 	"context"
 	"net/http"
+	"slices"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/auth"
+	"github.com/Intania-Music-Fest-2027/backend/internal/feature/invite"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/me"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/apierr"
 )
@@ -22,7 +24,7 @@ type signupInput struct {
 		UserType      string  `json:"userType,omitempty" enum:"chula_staff,chula_alumni,other" doc:"Required for every account except @student.chula.ac.th, not allowed for students"`
 		UserTypeOther *string `json:"userTypeOther,omitempty" minLength:"1" maxLength:"100" pattern:"^\\S(.*\\S)?$" patternDescription:"no leading or trailing spaces" doc:"Required when userType is other"`
 		PDPAConsent   bool    `json:"pdpaConsent" doc:"Must be true"`
-		InviterCode   string  `json:"inviterCode,omitempty" maxLength:"20" doc:"Optional. The invite code of the person who invited this user, from the ?ref= of the invite link. Trimmed and upper-cased; blank means no inviter. A malformed code fails with 422 before anything else is checked. An unknown code fails with 404 INVITE_NOT_FOUND. Either way nothing is saved"`
+		InviterCode   string  `json:"inviterCode,omitempty" maxLength:"20" doc:"Optional. The invite code of the person who invited this user, from the ?ref= of the invite link. Trimmed and upper-cased; blank means no inviter. A malformed code fails with 422 before the round or account is checked. An unknown code fails with 404 INVITE_NOT_FOUND. Either way nothing is saved"`
 	}
 }
 
@@ -43,15 +45,14 @@ type prefillOutput struct {
 }
 
 func Register(v1 huma.API, svc *Service, authSvc *auth.Service) {
-	huma.Register(v1, huma.Operation{
+	huma.Register(v1, apierr.WithErrors(huma.Operation{
 		OperationID: "signup-prefill",
 		Method:      http.MethodGet,
 		Path:        "/signup/prefill",
 		Summary:     "Get what the sign-up form knows from the Google account",
 		Description: "Needs the sign-up cookie from the Google callback. Use it to fill and pre-select the sign-up form.",
 		Tags:        []string{"signup"},
-		Errors:      []int{http.StatusUnauthorized, http.StatusForbidden},
-	}, func(ctx context.Context, _ *struct{}) (*prefillOutput, error) {
+	}), func(ctx context.Context, _ *struct{}) (*prefillOutput, error) {
 		email, err := auth.PendingEmail(ctx)
 		if err != nil {
 			return nil, err
@@ -72,7 +73,7 @@ func Register(v1 huma.API, svc *Service, authSvc *auth.Service) {
 		return out, nil
 	})
 
-	huma.Register(v1, huma.Operation{
+	huma.Register(v1, apierr.WithErrors(huma.Operation{
 		OperationID: "signup",
 		Method:      http.MethodPost,
 		Path:        "/signup",
@@ -82,8 +83,14 @@ func Register(v1 huma.API, svc *Service, authSvc *auth.Service) {
 			"With inviterCode, the inviter is linked and both sides get invite points in the same transaction.",
 		Tags:          []string{"signup"},
 		DefaultStatus: http.StatusCreated,
-		Errors:        []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict},
-	}, func(ctx context.Context, in *signupInput) (*signupOutput, error) {
+	}, slices.Concat(
+		[]apierr.Doc{
+			apierr.NewDoc(apierr.CodeRegistrationClosed, registrationClosedDetail),
+			apierr.NewDoc(apierr.CodeAlreadySignedUp, alreadySignedUpDetail),
+			apierr.NewDoc(apierr.CodeInviteNotFound, invite.NotFoundDetail),
+		},
+		apierr.BodyDocs(huma.ErrorDetail{Message: "expected string to be 10 digits starting with 0", Location: "body.phone", Value: "12345"}),
+	)...), func(ctx context.Context, in *signupInput) (*signupOutput, error) {
 		email, err := auth.PendingEmail(ctx)
 		if err != nil {
 			return nil, err

@@ -19,6 +19,8 @@ import (
 
 const inviteCodeAttempts = 3
 
+const alreadySignedUpDetail = "This account has already signed up."
+
 type Service struct {
 	pool     *pgxpool.Pool
 	settings *settings.Service
@@ -131,7 +133,7 @@ func (s *Service) SignUp(ctx context.Context, email string, in Input) (db.User, 
 			continue
 		}
 		if unique && (c == "users_email_key" || c == "users_student_id_key") {
-			return db.User{}, apierr.New(apierr.CodeAlreadySignedUp, "This account has already signed up.")
+			return db.User{}, apierr.New(apierr.CodeAlreadySignedUp, alreadySignedUpDetail)
 		}
 		if err != nil {
 			return db.User{}, fmt.Errorf("create user: %w", err)

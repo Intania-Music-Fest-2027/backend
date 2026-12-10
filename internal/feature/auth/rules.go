@@ -60,7 +60,7 @@ func HostedDomainMatches(id Identity, hostedDomain string) bool {
 }
 
 func classifyStudent(email, studentID string, now time.Time) (Identity, error) {
-	invalid := apierr.New(apierr.CodeStudentIDInvalid, "The Chula student email does not hold a valid student ID.")
+	invalid := apierr.New(apierr.CodeStudentIDInvalid, StudentIDInvalidDetail)
 	if len(studentID) != 10 || strings.Trim(studentID, "0123456789") != "" {
 		return Identity{}, invalid
 	}

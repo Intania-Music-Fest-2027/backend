@@ -99,13 +99,13 @@ func (s *Service) RequireAdmin(ctx context.Context) error {
 	}
 	role, err := db.New(s.pool).GetUserRole(ctx, userID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return apierr.New(apierr.CodeUnauthorized, "Your account no longer exists. Sign in again.")
+		return apierr.New(apierr.CodeUnauthorized, AccountGoneDetail)
 	}
 	if err != nil {
 		return fmt.Errorf("get user role: %w", err)
 	}
 	if role != db.RoleAdmin {
-		return apierr.New(apierr.CodeForbidden, "Only admins can do this.")
+		return apierr.New(apierr.CodeForbidden, AdminOnlyDetail)
 	}
 	return nil
 }
