@@ -13,23 +13,27 @@ import (
 type Code string
 
 const (
-	CodeAlreadyInvited   Code = "ALREADY_INVITED"
-	CodeBadRequest       Code = "BAD_REQUEST"
-	CodeConflict         Code = "CONFLICT"
-	CodeForbidden        Code = "FORBIDDEN"
-	CodeInternalError    Code = "INTERNAL_ERROR"
-	CodeInviteNotFound   Code = "INVITE_NOT_FOUND"
-	CodeMethodNotAllowed Code = "METHOD_NOT_ALLOWED"
-	CodeNotFound         Code = "NOT_FOUND"
-	CodeNotReady         Code = "NOT_READY"
-	CodeNotRegistered    Code = "NOT_REGISTERED"
-	CodePayloadTooLarge  Code = "PAYLOAD_TOO_LARGE"
-	CodeRankClosed       Code = "RANK_CLOSED"
-	CodeRateLimited      Code = "RATE_LIMITED"
-	CodeSelfInvite       Code = "SELF_INVITE"
-	CodeUnauthorized     Code = "UNAUTHORIZED"
-	CodeUnavailable      Code = "UNAVAILABLE"
-	CodeValidationFailed Code = "VALIDATION_FAILED"
+	CodeAlreadyInvited     Code = "ALREADY_INVITED"
+	CodeAlreadySignedUp    Code = "ALREADY_SIGNED_UP"
+	CodeBadRequest         Code = "BAD_REQUEST"
+	CodeConflict           Code = "CONFLICT"
+	CodeForbidden          Code = "FORBIDDEN"
+	CodeInternalError      Code = "INTERNAL_ERROR"
+	CodeInviteNotFound     Code = "INVITE_NOT_FOUND"
+	CodeLoginFailed        Code = "LOGIN_FAILED"
+	CodeMethodNotAllowed   Code = "METHOD_NOT_ALLOWED"
+	CodeNotFound           Code = "NOT_FOUND"
+	CodeNotReady           Code = "NOT_READY"
+	CodeNotRegistered      Code = "NOT_REGISTERED"
+	CodePayloadTooLarge    Code = "PAYLOAD_TOO_LARGE"
+	CodeRankClosed         Code = "RANK_CLOSED"
+	CodeRateLimited        Code = "RATE_LIMITED"
+	CodeRegistrationClosed Code = "REGISTRATION_CLOSED"
+	CodeSelfInvite         Code = "SELF_INVITE"
+	CodeStudentIDInvalid   Code = "STUDENT_ID_INVALID"
+	CodeUnauthorized       Code = "UNAUTHORIZED"
+	CodeUnavailable        Code = "UNAVAILABLE"
+	CodeValidationFailed   Code = "VALIDATION_FAILED"
 )
 
 type codeInfo struct {
@@ -38,23 +42,27 @@ type codeInfo struct {
 }
 
 var registry = map[Code]codeInfo{
-	CodeAlreadyInvited:   {Status: http.StatusConflict, Description: "The user already has an inviter."},
-	CodeBadRequest:       {Status: http.StatusBadRequest, Description: "The request is malformed."},
-	CodeConflict:         {Status: http.StatusConflict, Description: "The request conflicts with the current state of the resource."},
-	CodeForbidden:        {Status: http.StatusForbidden, Description: "The caller is not allowed to do this."},
-	CodeInternalError:    {Status: http.StatusInternalServerError, Description: "The server failed unexpectedly."},
-	CodeInviteNotFound:   {Status: http.StatusNotFound, Description: "The invite code does not exist."},
-	CodeMethodNotAllowed: {Status: http.StatusMethodNotAllowed, Description: "The HTTP method is not allowed for this resource."},
-	CodeNotFound:         {Status: http.StatusNotFound, Description: "The resource does not exist."},
-	CodeNotReady:         {Status: http.StatusServiceUnavailable, Description: "The server is running but a dependency, such as the database, is not reachable."},
-	CodeNotRegistered:    {Status: http.StatusNotFound, Description: "The signed-in user has not signed up yet."},
-	CodePayloadTooLarge:  {Status: http.StatusRequestEntityTooLarge, Description: "The request body is larger than the limit."},
-	CodeRankClosed:       {Status: http.StatusForbidden, Description: "The group rank page is closed."},
-	CodeRateLimited:      {Status: http.StatusTooManyRequests, Description: "Too many requests. Try again later."},
-	CodeSelfInvite:       {Status: http.StatusBadRequest, Description: "The user tried to use their own invite code."},
-	CodeUnauthorized:     {Status: http.StatusUnauthorized, Description: "The caller is not signed in."},
-	CodeUnavailable:      {Status: http.StatusServiceUnavailable, Description: "The service is temporarily unavailable."},
-	CodeValidationFailed: {Status: http.StatusUnprocessableEntity, Description: "The request failed validation. See errors for each field."},
+	CodeAlreadyInvited:     {Status: http.StatusConflict, Description: "The user already has an inviter."},
+	CodeAlreadySignedUp:    {Status: http.StatusConflict, Description: "This Google account or student id has already signed up."},
+	CodeBadRequest:         {Status: http.StatusBadRequest, Description: "The request is malformed."},
+	CodeConflict:           {Status: http.StatusConflict, Description: "The request conflicts with the current state of the resource."},
+	CodeForbidden:          {Status: http.StatusForbidden, Description: "The caller is not allowed to do this."},
+	CodeInternalError:      {Status: http.StatusInternalServerError, Description: "The server failed unexpectedly."},
+	CodeInviteNotFound:     {Status: http.StatusNotFound, Description: "The invite code does not exist."},
+	CodeLoginFailed:        {Status: http.StatusUnauthorized, Description: "Google sign-in did not complete or could not be verified."},
+	CodeMethodNotAllowed:   {Status: http.StatusMethodNotAllowed, Description: "The HTTP method is not allowed for this resource."},
+	CodeNotFound:           {Status: http.StatusNotFound, Description: "The resource does not exist."},
+	CodeNotReady:           {Status: http.StatusServiceUnavailable, Description: "The server is running but a dependency, such as the database, is not reachable."},
+	CodeNotRegistered:      {Status: http.StatusNotFound, Description: "The signed-in user has not signed up yet."},
+	CodePayloadTooLarge:    {Status: http.StatusRequestEntityTooLarge, Description: "The request body is larger than the limit."},
+	CodeRankClosed:         {Status: http.StatusForbidden, Description: "The group rank is closed."},
+	CodeRateLimited:        {Status: http.StatusTooManyRequests, Description: "Too many requests. Try again later."},
+	CodeRegistrationClosed: {Status: http.StatusForbidden, Description: "Registration is not open for this kind of account right now."},
+	CodeSelfInvite:         {Status: http.StatusBadRequest, Description: "The user tried to use their own invite code."},
+	CodeStudentIDInvalid:   {Status: http.StatusForbidden, Description: "The Chula student email does not hold a valid student ID."},
+	CodeUnauthorized:       {Status: http.StatusUnauthorized, Description: "The caller is not signed in."},
+	CodeUnavailable:        {Status: http.StatusServiceUnavailable, Description: "The service is temporarily unavailable."},
+	CodeValidationFailed:   {Status: http.StatusUnprocessableEntity, Description: "The request failed validation. See errors for each field."},
 }
 
 var codeByStatus = map[int]Code{
