@@ -47,10 +47,18 @@ type Summary struct {
 	InviterNickname *string
 }
 
-func (s *Service) Apply(ctx context.Context, q *db.Queries, inviteeID uuid.UUID, rawCode string) (Result, error) {
-	code, ok := NormalizeCode(rawCode)
+func ParseCode(raw string) (string, error) {
+	code, ok := NormalizeCode(raw)
 	if !ok {
-		return Result{}, apierr.New(apierr.CodeValidationFailed, "The invite code must be 6 letters or digits.")
+		return "", apierr.New(apierr.CodeValidationFailed, "The invite code must be 6 letters or digits.")
+	}
+	return code, nil
+}
+
+func (s *Service) Apply(ctx context.Context, q *db.Queries, inviteeID uuid.UUID, rawCode string) (Result, error) {
+	code, err := ParseCode(rawCode)
+	if err != nil {
+		return Result{}, err
 	}
 
 	invitedBy, err := q.LockUserForInvite(ctx, inviteeID)
