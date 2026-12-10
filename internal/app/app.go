@@ -61,6 +61,7 @@ func New(cfg config.Config, deps Deps) http.Handler {
 
 func apiConfig(cfg config.Config) huma.Config {
 	c := huma.DefaultConfig("Intania Music Fest API", "1.0.0")
+	c.DocsRenderer = huma.DocsRendererScalar
 	if cfg.IsProd() {
 		c.DocsPath = ""
 		c.OpenAPIPath = ""
