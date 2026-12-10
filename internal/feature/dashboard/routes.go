@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/Intania-Music-Fest-2027/backend/internal/feature/auth"
 )
 
 type dashboardOutput struct {
@@ -16,7 +18,7 @@ type dashboardOutput struct {
 		ByGender  []bucketRow   `json:"by_gender" doc:"Always male, female, lgbtq, unspecified, in this order"`
 		ByYear    []bucketRow   `json:"by_year" doc:"Class year ascending, then none (year not set) last"`
 		ByFaculty []bucketRow   `json:"by_faculty" doc:"2-digit faculty code ascending, then none (faculty not set) last"`
-		Daily     []dayCountRow `json:"daily" doc:"Sign-ups per Asia/Bangkok day, from the first sign-up to today, zero-filled. Empty when there are no users"`
+		Daily     []dayCountRow `json:"daily" doc:"Sign-ups per Asia/Bangkok day, ascending. Days with no sign-ups are left out. Empty when there are no users"`
 	}
 }
 
@@ -30,15 +32,19 @@ type dayCountRow struct {
 	Count int    `json:"count" doc:"Users who signed up on this day"`
 }
 
-func Register(admin huma.API, svc *Service) {
-	// TODO: admin auth is not enforced yet. The admin group has no auth middleware.
+func Register(admin huma.API, svc *Service, authSvc *auth.Service) {
 	huma.Register(admin, huma.Operation{
 		OperationID: "admin-dashboard",
 		Method:      http.MethodGet,
 		Path:        "/dashboard",
 		Summary:     "Show sign-up statistics",
+		Description: "Admin only. Returns 401 UNAUTHORIZED when not signed in, and 403 FORBIDDEN when the signed-in user is not an admin (staff are denied too).",
 		Tags:        []string{"dashboard"},
+		Errors:      []int{http.StatusUnauthorized, http.StatusForbidden},
 	}, func(ctx context.Context, _ *struct{}) (*dashboardOutput, error) {
+		if err := authSvc.RequireAdmin(ctx); err != nil {
+			return nil, err
+		}
 		sum, err := svc.Summary(ctx)
 		if err != nil {
 			return nil, err

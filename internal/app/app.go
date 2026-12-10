@@ -75,8 +75,8 @@ func registerRoutes(cfg config.Config, v1, admin huma.API, deps Deps, authSvc *a
 	settingsSvc := settings.NewService(deps.Pool)
 	rankSvc := rank.NewService(deps.Pool, settingsSvc)
 	rank.Register(v1, rankSvc)
-	dashboardSvc := dashboard.NewService(deps.Pool, deps.Clock)
-	dashboard.Register(admin, dashboardSvc)
+	dashboardSvc := dashboard.NewService(deps.Pool)
+	dashboard.Register(admin, dashboardSvc, authSvc)
 	signup.Register(v1, signup.NewService(deps.Pool, settingsSvc), authSvc)
 }
 

@@ -231,12 +231,11 @@ Everyone who has signed up, including staff and admins. A row is created only wh
 
 **Indexes:** `invited_by` · `created_at` · `eng_group`
 
-**Dashboard** (`GET /api/v1/admin/dashboard`) counts only `users.role = 'user'`. Staff and admins are left out of every number. A user with `invited_by` set counts as invited even if the inviter is staff or an admin. All numbers are raw counts and come from one read-only `REPEATABLE READ` transaction, so they share one snapshot. `target` is `site_settings.registration_target`.
+**Dashboard** (`GET /api/v1/admin/dashboard`) is admin only: 401 `UNAUTHORIZED` when signed out (or the session user no longer exists), 403 `FORBIDDEN` when `users.role` is not `admin` (`user` and `staff` are denied). The role is read from the database before any dashboard query. It counts only `users.role = 'user'`. Staff and admins are left out of every number. A user with `invited_by` set counts as invited even if the inviter is staff or an admin. All numbers are raw counts and come from one read-only `REPEATABLE READ` transaction, so they share one snapshot. `target` is `site_settings.registration_target`.
 - `by_gender`: always `male`, `female`, `lgbtq`, `unspecified`, in this order, 0 when empty. Another `gender` value is ignored.
 - `by_year`: the `year` as a string, ascending by number, only years that exist. Then `none` (year IS NULL), always present.
 - `by_faculty`: the 2-char `faculty` code, ascending. Then `none` (faculty IS NULL), always present. Names are mapped by the frontend.
-- `daily`: sign-ups per `Asia/Bangkok` day, from the Bangkok date of the first counted sign-up to today in Bangkok, zero-filled, ascending. Empty when there are no counted users. If a counted sign-up is dated after today, the range ends on that day, so no count is lost.
-- Admin auth is not enforced yet (see the `TODO:` on the operation).
+- `daily`: sign-ups per `Asia/Bangkok` day, ascending. Only days with at least one counted sign-up are listed, so days with no sign-ups are left out. Empty when there are no counted users.
 
 ### point_transactions
 

@@ -21,3 +21,14 @@ func (q *Queries) GetUserIDByEmail(ctx context.Context, email string) (uuid.UUID
 	err := row.Scan(&id)
 	return id, err
 }
+
+const getUserRole = `-- name: GetUserRole :one
+SELECT role FROM users WHERE id = $1
+`
+
+func (q *Queries) GetUserRole(ctx context.Context, id uuid.UUID) (Role, error) {
+	row := q.db.QueryRow(ctx, getUserRole, id)
+	var role Role
+	err := row.Scan(&role)
+	return role, err
+}

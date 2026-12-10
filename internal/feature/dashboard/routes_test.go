@@ -54,7 +54,8 @@ type seeder struct {
 
 func TestDashboard_Empty(t *testing.T) {
 	t.Parallel()
-	s := apptest.NewServer(t, apptest.WithNow(utc(2027, 1, 10, 5, 0)))
+	s := apptest.NewServer(t)
+	signIn(t, s, "admin")
 
 	got := getDashboard(t, s)
 
@@ -103,9 +104,62 @@ func TestDashboard_MethodNotAllowed(t *testing.T) {
 	}
 }
 
+func TestDashboard_SignedOut(t *testing.T) {
+	t.Parallel()
+	s := apptest.NewServer(t)
+
+	resp := s.Do(t, http.MethodGet, dashboardPath, nil)
+
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
+	}
+	if code := resp.Code(t); code != "UNAUTHORIZED" {
+		t.Errorf("code %q, want UNAUTHORIZED", code)
+	}
+}
+
+func TestDashboard_NotAdmin(t *testing.T) {
+	t.Parallel()
+	for _, role := range []string{"user", "staff"} {
+		t.Run(role, func(t *testing.T) {
+			t.Parallel()
+			s := apptest.NewServer(t)
+			signIn(t, s, role)
+
+			resp := s.Do(t, http.MethodGet, dashboardPath, nil)
+
+			if resp.StatusCode != http.StatusForbidden {
+				t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
+			}
+			if code := resp.Code(t); code != "FORBIDDEN" {
+				t.Errorf("code %q, want FORBIDDEN", code)
+			}
+		})
+	}
+}
+
+func TestDashboard_AccountDeleted(t *testing.T) {
+	t.Parallel()
+	s := apptest.NewServer(t)
+	signIn(t, s, "admin")
+	if _, err := s.Pool.Exec(context.Background(), "DELETE FROM users WHERE email = $1", "admin@example.com"); err != nil {
+		t.Fatalf("delete admin: %v", err)
+	}
+
+	resp := s.Do(t, http.MethodGet, dashboardPath, nil)
+
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
+	}
+	if code := resp.Code(t); code != "UNAUTHORIZED" {
+		t.Errorf("code %q, want UNAUTHORIZED", code)
+	}
+}
+
 func TestDashboard_CountsOnlyRoleUser(t *testing.T) {
 	t.Parallel()
-	s := apptest.NewServer(t, apptest.WithNow(utc(2027, 1, 3, 5, 0)))
+	s := apptest.NewServer(t)
+	signIn(t, s, "admin")
 	sd := &seeder{t: t, pool: s.Pool}
 	staff := sd.add(userSpec{Role: "staff", Gender: "male", Year: ptr(3), Faculty: ptr("21"), CreatedAt: utc(2027, 1, 1, 5, 0)})
 	admin := sd.add(userSpec{Role: "admin", Gender: "female", Year: ptr(2), Faculty: ptr("20"), CreatedAt: utc(2027, 1, 1, 6, 0)})
@@ -127,7 +181,7 @@ func TestDashboard_CountsOnlyRoleUser(t *testing.T) {
 	if want := []bucket{{"21", 1}, {"none", 0}}; !slices.Equal(got.ByFaculty, want) {
 		t.Errorf("by_faculty %v, want %v", got.ByFaculty, want)
 	}
-	want := []dayCount{{"2027-01-02", 1}, {"2027-01-03", 0}}
+	want := []dayCount{{"2027-01-02", 1}}
 	if !slices.Equal(got.Daily, want) {
 		t.Errorf("daily %v, want %v", got.Daily, want)
 	}
@@ -135,7 +189,8 @@ func TestDashboard_CountsOnlyRoleUser(t *testing.T) {
 
 func TestDashboard_InvitedCount(t *testing.T) {
 	t.Parallel()
-	s := apptest.NewServer(t, apptest.WithNow(utc(2027, 1, 1, 5, 0)))
+	s := apptest.NewServer(t)
+	signIn(t, s, "admin")
 	sd := &seeder{t: t, pool: s.Pool}
 	staff := sd.add(userSpec{Role: "staff"})
 	admin := sd.add(userSpec{Role: "admin"})
@@ -158,7 +213,8 @@ func TestDashboard_InvitedCount(t *testing.T) {
 
 func TestDashboard_Genders(t *testing.T) {
 	t.Parallel()
-	s := apptest.NewServer(t, apptest.WithNow(utc(2027, 1, 1, 5, 0)))
+	s := apptest.NewServer(t)
+	signIn(t, s, "admin")
 	sd := &seeder{t: t, pool: s.Pool}
 	for _, g := range []string{"unspecified", "male", "female", "female", "unspecified", "unspecified"} {
 		sd.add(userSpec{Gender: g})
@@ -177,7 +233,8 @@ func TestDashboard_Genders(t *testing.T) {
 
 func TestDashboard_YearAndFacultyBuckets(t *testing.T) {
 	t.Parallel()
-	s := apptest.NewServer(t, apptest.WithNow(utc(2027, 1, 1, 5, 0)))
+	s := apptest.NewServer(t)
+	signIn(t, s, "admin")
 	sd := &seeder{t: t, pool: s.Pool}
 	sd.add(userSpec{Year: ptr(10), Faculty: ptr("21")})
 	sd.add(userSpec{Year: ptr(2), Faculty: ptr("21")})
@@ -209,7 +266,8 @@ func TestDashboard_YearAndFacultyBuckets(t *testing.T) {
 
 func TestDashboard_DailyUsesBangkokDays(t *testing.T) {
 	t.Parallel()
-	s := apptest.NewServer(t, apptest.WithNow(utc(2027, 1, 7, 5, 0)))
+	s := apptest.NewServer(t)
+	signIn(t, s, "admin")
 	sd := &seeder{t: t, pool: s.Pool}
 	sd.add(userSpec{CreatedAt: utc(2027, 1, 5, 16, 59)})
 	sd.add(userSpec{CreatedAt: utc(2027, 1, 5, 17, 0)})
@@ -217,15 +275,16 @@ func TestDashboard_DailyUsesBangkokDays(t *testing.T) {
 
 	got := getDashboard(t, s)
 
-	want := []dayCount{{"2027-01-05", 1}, {"2027-01-06", 2}, {"2027-01-07", 0}}
+	want := []dayCount{{"2027-01-05", 1}, {"2027-01-06", 2}}
 	if !slices.Equal(got.Daily, want) {
 		t.Errorf("daily %v, want %v", got.Daily, want)
 	}
 }
 
-func TestDashboard_DailyFillsGapsUpToToday(t *testing.T) {
+func TestDashboard_DailyLeavesOutDaysWithoutSignups(t *testing.T) {
 	t.Parallel()
-	s := apptest.NewServer(t, apptest.WithNow(utc(2027, 1, 6, 5, 0)))
+	s := apptest.NewServer(t)
+	signIn(t, s, "admin")
 	sd := &seeder{t: t, pool: s.Pool}
 	sd.add(userSpec{CreatedAt: utc(2027, 1, 1, 5, 0)})
 	sd.add(userSpec{CreatedAt: utc(2027, 1, 1, 8, 0)})
@@ -233,56 +292,37 @@ func TestDashboard_DailyFillsGapsUpToToday(t *testing.T) {
 
 	got := getDashboard(t, s)
 
-	want := []dayCount{
-		{"2027-01-01", 2}, {"2027-01-02", 0}, {"2027-01-03", 0},
-		{"2027-01-04", 1}, {"2027-01-05", 0}, {"2027-01-06", 0},
-	}
+	want := []dayCount{{"2027-01-01", 2}, {"2027-01-04", 1}}
 	if !slices.Equal(got.Daily, want) {
 		t.Errorf("daily %v, want %v", got.Daily, want)
+	}
+	if got.Total != 3 || sumDays(got.Daily) != got.Total {
+		t.Errorf("total %d, daily sums to %d, want both 3", got.Total, sumDays(got.Daily))
 	}
 }
 
-func TestDashboard_TodayIsTheBangkokDate(t *testing.T) {
+func TestDashboard_DailyIsAscending(t *testing.T) {
 	t.Parallel()
-	s := apptest.NewServer(t, apptest.WithNow(utc(2027, 1, 5, 18, 30)))
+	s := apptest.NewServer(t)
+	signIn(t, s, "admin")
 	sd := &seeder{t: t, pool: s.Pool}
-	sd.add(userSpec{CreatedAt: utc(2027, 1, 5, 3, 0)})
+	sd.add(userSpec{CreatedAt: utc(2027, 1, 9, 5, 0)})
+	sd.add(userSpec{CreatedAt: utc(2027, 1, 2, 5, 0)})
+	sd.add(userSpec{CreatedAt: utc(2027, 1, 5, 5, 0)})
+	sd.add(userSpec{CreatedAt: utc(2027, 1, 2, 9, 0)})
 
 	got := getDashboard(t, s)
 
-	want := []dayCount{{"2027-01-05", 1}, {"2027-01-06", 0}}
+	want := []dayCount{{"2027-01-02", 2}, {"2027-01-05", 1}, {"2027-01-09", 1}}
 	if !slices.Equal(got.Daily, want) {
 		t.Errorf("daily %v, want %v", got.Daily, want)
-	}
-}
-
-func TestDashboard_FutureSignupExtendsDailyToItsDay(t *testing.T) {
-	t.Parallel()
-	s := apptest.NewServer(t, apptest.WithNow(utc(2027, 1, 5, 5, 0)))
-	sd := &seeder{t: t, pool: s.Pool}
-	sd.add(userSpec{CreatedAt: utc(2027, 1, 3, 5, 0)})
-	sd.add(userSpec{CreatedAt: utc(2027, 1, 8, 5, 0)})
-
-	got := getDashboard(t, s)
-
-	want := []dayCount{
-		{"2027-01-03", 1}, {"2027-01-04", 0}, {"2027-01-05", 0},
-		{"2027-01-06", 0}, {"2027-01-07", 0}, {"2027-01-08", 1},
-	}
-	if !slices.Equal(got.Daily, want) {
-		t.Errorf("daily %v, want %v", got.Daily, want)
-	}
-	if got.Total != 2 {
-		t.Fatalf("total %d, want 2", got.Total)
-	}
-	if sumDays(got.Daily) != got.Total {
-		t.Errorf("daily sums to %d, want total %d", sumDays(got.Daily), got.Total)
 	}
 }
 
 func TestDashboard_TargetFollowsSiteSettings(t *testing.T) {
 	t.Parallel()
-	s := apptest.NewServer(t, apptest.WithNow(utc(2027, 1, 1, 5, 0)))
+	s := apptest.NewServer(t)
+	signIn(t, s, "admin")
 	if _, err := s.Pool.Exec(context.Background(), "UPDATE site_settings SET registration_target = 5000 WHERE id = 1"); err != nil {
 		t.Fatalf("set target: %v", err)
 	}
@@ -292,6 +332,16 @@ func TestDashboard_TargetFollowsSiteSettings(t *testing.T) {
 	if got.Target != 5000 {
 		t.Errorf("target %d, want 5000", got.Target)
 	}
+}
+
+func signIn(t *testing.T, s *apptest.Server, role string) {
+	t.Helper()
+	email := role + "@example.com"
+	s.SeedUser(t, email)
+	if _, err := s.Pool.Exec(context.Background(), "UPDATE users SET role = $1::role WHERE email = $2", role, email); err != nil {
+		t.Fatalf("set role %s: %v", role, err)
+	}
+	s.LoginAs(t, email)
 }
 
 func getDashboard(t *testing.T, s *apptest.Server) dashboardBody {
@@ -366,12 +416,12 @@ RETURNING id::text`,
 	return id
 }
 
-func utc(year int, month time.Month, day, hour, minute int) time.Time {
-	return time.Date(year, month, day, hour, minute, 0, 0, time.UTC)
-}
-
 func ptr[T any](v T) *T {
 	return &v
+}
+
+func utc(year int, month time.Month, day, hour, minute int) time.Time {
+	return time.Date(year, month, day, hour, minute, 0, 0, time.UTC)
 }
 
 func sum(buckets []bucket) int {

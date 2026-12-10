@@ -8,7 +8,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Intania-Music-Fest-2027/backend/internal/db"
-	"github.com/Intania-Music-Fest-2027/backend/internal/infra/clock"
 )
 
 type Summary struct {
@@ -22,12 +21,11 @@ type Summary struct {
 }
 
 type Service struct {
-	pool  *pgxpool.Pool
-	clock clock.Clock
+	pool *pgxpool.Pool
 }
 
-func NewService(pool *pgxpool.Pool, c clock.Clock) *Service {
-	return &Service{pool: pool, clock: c}
+func NewService(pool *pgxpool.Pool) *Service {
+	return &Service{pool: pool}
 }
 
 func (s *Service) Summary(ctx context.Context) (Summary, error) {
@@ -100,6 +98,6 @@ func (s *Service) Summary(ctx context.Context) (Summary, error) {
 		ByGender:  ByGender(genders),
 		ByYear:    ByYear(years, noYear),
 		ByFaculty: ByFaculty(faculties, noFaculty),
-		Daily:     FillDays(days, s.clock.Now()),
+		Daily:     days,
 	}, nil
 }

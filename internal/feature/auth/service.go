@@ -92,6 +92,24 @@ func (s *Service) FinishLogin(ctx context.Context, oauthToken, state, code strin
 	return s.SessionCookie(userID), false, nil
 }
 
+func (s *Service) RequireAdmin(ctx context.Context) error {
+	userID, err := UserID(ctx)
+	if err != nil {
+		return err
+	}
+	role, err := db.New(s.pool).GetUserRole(ctx, userID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return apierr.New(apierr.CodeUnauthorized, "Your account no longer exists. Sign in again.")
+	}
+	if err != nil {
+		return fmt.Errorf("get user role: %w", err)
+	}
+	if role != db.RoleAdmin {
+		return apierr.New(apierr.CodeForbidden, "Only admins can do this.")
+	}
+	return nil
+}
+
 func (s *Service) sessionUserID(token string) (uuid.UUID, bool) {
 	payload, ok := s.signer.verify(purposeSession, token, time.Now())
 	if !ok {
