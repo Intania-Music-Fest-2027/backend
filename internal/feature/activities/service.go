@@ -27,7 +27,7 @@ const (
 	userNotFoundDetail     = "No user matches this QR code or student ID."
 	qrInvalidDetail        = "The QR code is not valid."
 	qrExpiredDetail        = "The QR code has expired. Ask the person to refresh it."
-	keyReusedDetail        = "This idempotency key was already used for a different activity."
+	keyReusedDetail        = "This idempotency key was already used for a different scan."
 )
 
 var (
@@ -109,7 +109,7 @@ func (s *Service) Award(ctx context.Context, staffID, activityID uuid.UUID, targ
 	if constraint, ok := infrapgx.UniqueViolation(err); !ok || constraint != idempotencyKeyConstraint {
 		return res, err
 	}
-	res, found, err := replay(ctx, db.New(s.pool), key, activityID)
+	res, found, err := replay(ctx, db.New(s.pool), key, activityID, target)
 	if err != nil {
 		return Result{}, err
 	}
@@ -130,11 +130,11 @@ func (s *Service) award(ctx context.Context, staffID, activityID uuid.UUID, targ
 	if err := checkStaff(ctx, q, staffID); err != nil {
 		return Result{}, err
 	}
+	if res, found, err := replay(ctx, q, key, activityID, target); err != nil || found {
+		return res, err
+	}
 	if err := checkOpen(ctx, q); err != nil {
 		return Result{}, err
-	}
-	if res, found, err := replay(ctx, q, key, activityID); err != nil || found {
-		return res, err
 	}
 	act, err := getActivity(ctx, q, activityID)
 	if err != nil {
@@ -149,7 +149,7 @@ func (s *Service) award(ctx context.Context, staffID, activityID uuid.UUID, targ
 		if err := q.LockUserForScan(ctx, user.ID); err != nil {
 			return Result{}, fmt.Errorf("lock user for scan: %w", err)
 		}
-		if res, found, err := replay(ctx, q, key, activityID); err != nil || found {
+		if res, found, err := replay(ctx, q, key, activityID, target); err != nil || found {
 			return res, err
 		}
 		scanned, err := q.HasScan(ctx, db.HasScanParams{ActivityID: act.ID, UserID: user.ID})
@@ -335,12 +335,12 @@ func getActivity(ctx context.Context, q *db.Queries, id uuid.UUID) (Activity, er
 	}, nil
 }
 
-func replay(ctx context.Context, q *db.Queries, key, activityID uuid.UUID) (Result, bool, error) {
+func replay(ctx context.Context, q *db.Queries, key, activityID uuid.UUID, target Target) (Result, bool, error) {
 	res, found, err := findByKey(ctx, q, key)
 	if err != nil || !found {
 		return Result{}, false, err
 	}
-	if res.Activity.ID != activityID {
+	if !SameScan(res.Activity.ID, res.User.StudentID, activityID, target) {
 		return Result{}, false, apierr.New(apierr.CodeConflict, keyReusedDetail)
 	}
 	return res, true, nil

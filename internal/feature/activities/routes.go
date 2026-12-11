@@ -146,6 +146,9 @@ func Register(user huma.API, svc *Service) {
 		if err != nil {
 			return nil, err
 		}
+		if err := CheckKey(in.Body.IdempotencyKey); err != nil {
+			return nil, err
+		}
 		res, err := svc.Award(ctx, staffID, in.Body.ActivityID, target, in.Body.IdempotencyKey)
 		if err != nil {
 			return nil, err

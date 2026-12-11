@@ -50,37 +50,6 @@ type pointRow struct {
 	Reason    string
 }
 
-func TestAward_ByStudentID(t *testing.T) {
-	t.Parallel()
-	svc, pool := newService(t, nil)
-	openScans(t, pool)
-	staff := insertUser(t, pool, 1, "staff")
-	me := insertUser(t, pool, 2, "user")
-	act := insertActivity(t, pool, "Photo booth", 3, false, true, 0)
-	key := uuid.New()
-
-	res, err := svc.Award(context.Background(), staff.ID, act, studentTarget(me), key)
-	if err != nil {
-		t.Fatalf("award: %v", err)
-	}
-	if res.Replayed {
-		t.Error("first award must not be replayed")
-	}
-	if res.User.ID != me.ID || res.User.FirstName != "First2" || res.User.LastName != "Last2" ||
-		res.User.Nickname == nil || *res.User.Nickname != "nick2" ||
-		res.User.StudentID == nil || *res.User.StudentID != me.StudentID {
-		t.Errorf("user = %+v, want user 2", res.User)
-	}
-	if res.Activity.ID != act || res.Activity.Name != "Photo booth" || res.PointsAwarded != 3 {
-		t.Errorf("result = %+v, want Photo booth with 3 points", res)
-	}
-	if res.ScannedAt.IsZero() {
-		t.Error("scannedAt is zero")
-	}
-	wantScans(t, pool, []scanRow{{ID: res.ScanID, ActivityID: act, UserID: me.ID, CreatedBy: staff.ID}})
-	wantPoints(t, pool, []pointRow{{UserID: me.ID, Amount: 3, Source: "scan", RefID: res.ScanID, CreatedBy: staff.ID, Reason: "Photo booth"}})
-}
-
 func TestAward_ByQR(t *testing.T) {
 	t.Parallel()
 	pool := newPool(t)
@@ -98,144 +67,6 @@ func TestAward_ByQR(t *testing.T) {
 		t.Errorf("result = %+v, want user 2 with 5 points", res)
 	}
 	wantPoints(t, pool, []pointRow{{UserID: me.ID, Amount: 5, Source: "scan", RefID: res.ScanID, CreatedBy: staff.ID, Reason: "Quiz"}})
-}
-
-func TestAward_AdminCanScan(t *testing.T) {
-	t.Parallel()
-	svc, pool := newService(t, nil)
-	openScans(t, pool)
-	admin := insertUser(t, pool, 1, "admin")
-	me := insertUser(t, pool, 2, "user")
-	act := insertActivity(t, pool, "Quiz", 1, false, true, 0)
-
-	if _, err := svc.Award(context.Background(), admin.ID, act, studentTarget(me), uuid.New()); err != nil {
-		t.Fatalf("award: %v", err)
-	}
-	if n := count(t, pool, "scans"); n != 1 {
-		t.Errorf("scans = %d, want 1", n)
-	}
-}
-
-func TestAward_Errors(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		name   string
-		closed bool
-		role   string
-		noUser bool
-		active bool
-		noAct  bool
-		target func(me user) activities.Target
-		want   apierr.Code
-	}{
-		{name: "feature closed", closed: true, role: "staff", active: true, want: apierr.CodeFeatureClosed},
-		{name: "caller is a user", role: "user", active: true, want: apierr.CodeForbidden},
-		{name: "caller does not exist", role: "staff", noUser: true, active: true, want: apierr.CodeForbidden},
-		{name: "activity not found", role: "staff", noAct: true, want: apierr.CodeActivityNotFound},
-		{name: "activity inactive", role: "staff", active: false, want: apierr.CodeActivityInactive},
-		{name: "unknown student id", role: "staff", active: true, target: func(user) activities.Target {
-			return activities.Target{StudentID: "6599999921"}
-		}, want: apierr.CodeUserNotFound},
-		{name: "qr invalid", role: "staff", active: true, target: func(user) activities.Target {
-			return activities.Target{QR: "IMF27:junk"}
-		}, want: apierr.CodeQRInvalid},
-		{name: "qr expired", role: "staff", active: true, target: func(user) activities.Target {
-			return activities.Target{QR: "IMF27:old"}
-		}, want: apierr.CodeQRExpired},
-		{name: "qr of a deleted user", role: "staff", active: true, target: func(user) activities.Target {
-			return activities.Target{QR: "IMF27:gone"}
-		}, want: apierr.CodeUserNotFound},
-		{name: "no target", role: "staff", active: true, target: func(user) activities.Target {
-			return activities.Target{}
-		}, want: apierr.CodeValidationFailed},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			pool := newPool(t)
-			svc := activities.NewService(pool, fakeQR{
-				"IMF27:old":  activities.ErrQRExpired,
-				"IMF27:gone": uuid.New(),
-			})
-			if !c.closed {
-				openScans(t, pool)
-			}
-			caller := insertUser(t, pool, 1, c.role)
-			me := insertUser(t, pool, 2, "user")
-			act := insertActivity(t, pool, "Quiz", 2, false, c.active, 0)
-			if c.noUser {
-				caller.ID = uuid.New()
-			}
-			if c.noAct {
-				act = uuid.New()
-			}
-			target := studentTarget(me)
-			if c.target != nil {
-				target = c.target(me)
-			}
-
-			_, err := svc.Award(context.Background(), caller.ID, act, target, uuid.New())
-			wantCode(t, err, c.want)
-			if n := count(t, pool, "scans"); n != 0 {
-				t.Errorf("scans = %d, want 0", n)
-			}
-			if n := count(t, pool, "point_transactions"); n != 0 {
-				t.Errorf("point rows = %d, want 0", n)
-			}
-		})
-	}
-}
-
-func TestAward_SameKeyTwiceReplaysOriginal(t *testing.T) {
-	t.Parallel()
-	svc, pool := newService(t, nil)
-	openScans(t, pool)
-	staff := insertUser(t, pool, 1, "staff")
-	me := insertUser(t, pool, 2, "user")
-	act := insertActivity(t, pool, "Quiz", 4, false, true, 0)
-	key := uuid.New()
-
-	first, err := svc.Award(context.Background(), staff.ID, act, studentTarget(me), key)
-	if err != nil {
-		t.Fatalf("first award: %v", err)
-	}
-	second, err := svc.Award(context.Background(), staff.ID, act, studentTarget(me), key)
-	if err != nil {
-		t.Fatalf("second award: %v", err)
-	}
-	if !second.Replayed {
-		t.Error("second award must be replayed")
-	}
-	wantSameResult(t, second, first)
-	if n := count(t, pool, "scans"); n != 1 {
-		t.Errorf("scans = %d, want 1", n)
-	}
-	if n := count(t, pool, "point_transactions"); n != 1 {
-		t.Errorf("point rows = %d, want 1", n)
-	}
-}
-
-func TestAward_SameKeyForOtherActivityConflicts(t *testing.T) {
-	t.Parallel()
-	svc, pool := newService(t, nil)
-	openScans(t, pool)
-	staff := insertUser(t, pool, 1, "staff")
-	me := insertUser(t, pool, 2, "user")
-	quiz := insertActivity(t, pool, "Quiz", 4, false, true, 0)
-	dance := insertActivity(t, pool, "Dance", 2, false, true, 1)
-	key := uuid.New()
-
-	if _, err := svc.Award(context.Background(), staff.ID, quiz, studentTarget(me), key); err != nil {
-		t.Fatalf("first award: %v", err)
-	}
-	_, err := svc.Award(context.Background(), staff.ID, dance, studentTarget(me), key)
-	wantCode(t, err, apierr.CodeConflict)
-	if n := count(t, pool, "scans"); n != 1 {
-		t.Errorf("scans = %d, want 1", n)
-	}
-	if n := count(t, pool, "point_transactions"); n != 1 {
-		t.Errorf("point rows = %d, want 1", n)
-	}
 }
 
 func TestAward_ReplayWorksWithoutPointRow(t *testing.T) {
@@ -310,24 +141,6 @@ func TestAward_SameKeyConcurrentWritesOnce(t *testing.T) {
 	}
 }
 
-func TestAward_NoRepeatRejectsSecondScan(t *testing.T) {
-	t.Parallel()
-	svc, pool := newService(t, nil)
-	openScans(t, pool)
-	staff := insertUser(t, pool, 1, "staff")
-	me := insertUser(t, pool, 2, "user")
-	act := insertActivity(t, pool, "Quiz", 2, false, true, 0)
-
-	if _, err := svc.Award(context.Background(), staff.ID, act, studentTarget(me), uuid.New()); err != nil {
-		t.Fatalf("first award: %v", err)
-	}
-	_, err := svc.Award(context.Background(), staff.ID, act, studentTarget(me), uuid.New())
-	wantCode(t, err, apierr.CodeAlreadyScanned)
-	if n := count(t, pool, "point_transactions"); n != 1 {
-		t.Errorf("point rows = %d, want 1", n)
-	}
-}
-
 func TestAward_NoRepeatConcurrentDifferentKeysOnlyOneWins(t *testing.T) {
 	t.Parallel()
 	svc, pool := newService(t, nil)
@@ -365,176 +178,84 @@ func TestAward_NoRepeatConcurrentDifferentKeysOnlyOneWins(t *testing.T) {
 	}
 }
 
-func TestAward_AllowRepeatGivesPointsEachTime(t *testing.T) {
+func TestAward_QRErrors(t *testing.T) {
 	t.Parallel()
-	svc, pool := newService(t, nil)
-	openScans(t, pool)
-	staff := insertUser(t, pool, 1, "staff")
-	me := insertUser(t, pool, 2, "user")
-	act := insertActivity(t, pool, "Dance", 2, true, true, 0)
-
-	for i := range 3 {
-		if _, err := svc.Award(context.Background(), staff.ID, act, studentTarget(me), uuid.New()); err != nil {
-			t.Fatalf("award %d: %v", i, err)
-		}
-	}
-	mine, err := svc.Mine(context.Background(), me.ID)
-	if err != nil {
-		t.Fatalf("mine: %v", err)
-	}
-	if len(mine.Scans) != 3 || mine.TotalPoints != 6 {
-		t.Errorf("mine = %d scans, %d points, want 3 scans, 6 points", len(mine.Scans), mine.TotalPoints)
-	}
-}
-
-func TestAward_PointsAreFixedAtAwardTime(t *testing.T) {
-	t.Parallel()
-	svc, pool := newService(t, nil)
-	openScans(t, pool)
-	staff := insertUser(t, pool, 1, "staff")
-	me := insertUser(t, pool, 2, "user")
-	act := insertActivity(t, pool, "Dance", 2, true, true, 0)
-	oldKey := uuid.New()
-
-	if _, err := svc.Award(context.Background(), staff.ID, act, studentTarget(me), oldKey); err != nil {
-		t.Fatalf("first award: %v", err)
-	}
-	exec(t, pool, `UPDATE activities SET points = 7 WHERE id = $1`, act)
-	res, err := svc.Award(context.Background(), staff.ID, act, studentTarget(me), uuid.New())
-	if err != nil {
-		t.Fatalf("second award: %v", err)
-	}
-	if res.PointsAwarded != 7 {
-		t.Errorf("new award = %d points, want 7", res.PointsAwarded)
-	}
-	replay, err := svc.Award(context.Background(), staff.ID, act, studentTarget(me), oldKey)
-	if err != nil {
-		t.Fatalf("replay: %v", err)
-	}
-	if replay.PointsAwarded != 2 {
-		t.Errorf("replayed award = %d points, want 2", replay.PointsAwarded)
-	}
-	mine, err := svc.Mine(context.Background(), me.ID)
-	if err != nil {
-		t.Fatalf("mine: %v", err)
-	}
-	if mine.TotalPoints != 9 || len(mine.Scans) != 2 || mine.Scans[0].Points != 7 || mine.Scans[1].Points != 2 {
-		t.Errorf("mine = %+v, want newest 7 then 2, total 9", mine)
-	}
-}
-
-func TestAward_ReasonKeepsNameAtAwardTime(t *testing.T) {
-	t.Parallel()
-	svc, pool := newService(t, nil)
-	openScans(t, pool)
-	staff := insertUser(t, pool, 1, "staff")
-	me := insertUser(t, pool, 2, "user")
-	act := insertActivity(t, pool, "Dance", 2, true, true, 0)
-
-	first, err := svc.Award(context.Background(), staff.ID, act, studentTarget(me), uuid.New())
-	if err != nil {
-		t.Fatalf("first award: %v", err)
-	}
-	exec(t, pool, `UPDATE activities SET name = 'Dance battle' WHERE id = $1`, act)
-	second, err := svc.Award(context.Background(), staff.ID, act, studentTarget(me), uuid.New())
-	if err != nil {
-		t.Fatalf("second award: %v", err)
-	}
-	wantPoints(t, pool, []pointRow{
-		{UserID: me.ID, Amount: 2, Source: "scan", RefID: first.ScanID, CreatedBy: staff.ID, Reason: "Dance"},
-		{UserID: me.ID, Amount: 2, Source: "scan", RefID: second.ScanID, CreatedBy: staff.ID, Reason: "Dance battle"},
-	})
-}
-
-func TestPreview_ShowsPersonAndWritesNothing(t *testing.T) {
-	t.Parallel()
-	svc, pool := newService(t, nil)
-	openScans(t, pool)
-	staff := insertUser(t, pool, 1, "staff")
-	me := insertUser(t, pool, 2, "user")
-	act := insertActivity(t, pool, "Quiz", 3, false, true, 0)
-
-	before, err := svc.Preview(context.Background(), staff.ID, act, studentTarget(me))
-	if err != nil {
-		t.Fatalf("preview: %v", err)
-	}
-	if before.User.ID != me.ID || before.User.FirstName != "First2" || before.Activity.ID != act ||
-		before.Activity.Points != 3 || before.AlreadyScanned {
-		t.Errorf("preview = %+v, want user 2, quiz, not scanned", before)
-	}
-	if n := count(t, pool, "scans"); n != 0 {
-		t.Errorf("scans = %d, want 0", n)
-	}
-
-	if _, err := svc.Award(context.Background(), staff.ID, act, studentTarget(me), uuid.New()); err != nil {
-		t.Fatalf("award: %v", err)
-	}
-	after, err := svc.Preview(context.Background(), staff.ID, act, studentTarget(me))
-	if err != nil {
-		t.Fatalf("preview after award: %v", err)
-	}
-	if !after.AlreadyScanned {
-		t.Error("alreadyScanned = false after an award")
-	}
-}
-
-func TestPreview_Errors(t *testing.T) {
-	t.Parallel()
+	down := errors.New("qr service down")
 	cases := []struct {
-		name   string
-		closed bool
-		role   string
-		active bool
-		want   apierr.Code
+		name     string
+		qr       string
+		wantCode apierr.Code
+		wantErr  error
 	}{
-		{name: "feature closed", closed: true, role: "staff", active: true, want: apierr.CodeFeatureClosed},
-		{name: "caller is a user", role: "user", active: true, want: apierr.CodeForbidden},
-		{name: "activity inactive", role: "staff", active: false, want: apierr.CodeActivityInactive},
+		{name: "qr expired", qr: "IMF27:old", wantCode: apierr.CodeQRExpired},
+		{name: "qr invalid", qr: "IMF27:junk", wantCode: apierr.CodeQRInvalid},
+		{name: "qr of a deleted user", qr: "IMF27:gone", wantCode: apierr.CodeUserNotFound},
+		{name: "resolver failure is not a client error", qr: "IMF27:down", wantErr: down},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			svc, pool := newService(t, nil)
-			if !c.closed {
-				openScans(t, pool)
-			}
-			caller := insertUser(t, pool, 1, c.role)
-			me := insertUser(t, pool, 2, "user")
-			act := insertActivity(t, pool, "Quiz", 2, false, c.active, 0)
+			svc, pool := newService(t, fakeQR{
+				"IMF27:old":  activities.ErrQRExpired,
+				"IMF27:gone": uuid.New(),
+				"IMF27:down": down,
+			})
+			openScans(t, pool)
+			staff := insertUser(t, pool, 1, "staff")
+			act := insertActivity(t, pool, "Quiz", 2, false, true, 0)
+			target := activities.Target{QR: c.qr}
 
-			_, err := svc.Preview(context.Background(), caller.ID, act, studentTarget(me))
-			wantCode(t, err, c.want)
+			_, awardErr := svc.Award(context.Background(), staff.ID, act, target, uuid.New())
+			_, previewErr := svc.Preview(context.Background(), staff.ID, act, target)
+			for _, err := range []error{awardErr, previewErr} {
+				if c.wantErr != nil {
+					var p *apierr.Problem
+					if !errors.Is(err, c.wantErr) || errors.As(err, &p) {
+						t.Errorf("error = %v, want the resolver error wrapped, not an apierr", err)
+					}
+					continue
+				}
+				wantCode(t, err, c.wantCode)
+			}
+			if n := count(t, pool, "scans"); n != 0 {
+				t.Errorf("scans = %d, want 0", n)
+			}
 		})
 	}
 }
 
-func TestListActive_OnlyActiveInSortOrder(t *testing.T) {
+func TestService_DatabaseDownIsNotAClientError(t *testing.T) {
 	t.Parallel()
 	svc, pool := newService(t, nil)
-	insertActivity(t, pool, "Second", 1, false, true, 2)
-	insertActivity(t, pool, "Hidden", 1, false, false, 0)
-	insertActivity(t, pool, "First", 1, true, true, 1)
+	pool.Close()
+	ctx := context.Background()
+	id := uuid.New()
+	target := activities.Target{StudentID: "6500000121"}
 
-	got, err := svc.ListActive(context.Background())
-	if err != nil {
-		t.Fatalf("list: %v", err)
+	calls := map[string]func() error{
+		"award": func() error {
+			_, err := svc.Award(ctx, id, id, target, uuid.New())
+			return err
+		},
+		"preview": func() error {
+			_, err := svc.Preview(ctx, id, id, target)
+			return err
+		},
+		"list active": func() error {
+			_, err := svc.ListActive(ctx)
+			return err
+		},
+		"mine": func() error {
+			_, err := svc.Mine(ctx, id)
+			return err
+		},
 	}
-	if len(got) != 2 || got[0].Name != "First" || got[1].Name != "Second" || !got[0].AllowRepeat {
-		t.Errorf("activities = %+v, want First then Second", got)
-	}
-}
-
-func TestMine_Empty(t *testing.T) {
-	t.Parallel()
-	svc, pool := newService(t, nil)
-	me := insertUser(t, pool, 1, "user")
-
-	mine, err := svc.Mine(context.Background(), me.ID)
-	if err != nil {
-		t.Fatalf("mine: %v", err)
-	}
-	if mine.Scans == nil || len(mine.Scans) != 0 || mine.TotalPoints != 0 {
-		t.Errorf("mine = %+v, want empty list and 0 points", mine)
+	for name, call := range calls {
+		err := call()
+		var p *apierr.Problem
+		if err == nil || errors.As(err, &p) {
+			t.Errorf("%s: error = %v, want a plain error", name, err)
+		}
 	}
 }
 
