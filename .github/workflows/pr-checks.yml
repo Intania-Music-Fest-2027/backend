@@ -1,0 +1,59 @@
+name: PR Checks
+
+on:
+  pull_request:
+    branches: [development, main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Vet, migrations, tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: imf
+          POSTGRES_PASSWORD: imf
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U imf"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      DATABASE_URL: postgres://imf:imf@localhost:5432/postgres?sslmode=disable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+
+      - name: go vet
+        run: go vet ./...
+
+      # goose validate rejects embed.go in db/migrations, so it checks a copy of the .sql files.
+      - name: Validate migrations
+        run: |
+          if ! ls db/migrations/*.sql >/dev/null 2>&1; then
+            echo "No migrations yet, skipping."
+            exit 0
+          fi
+          mkdir "$RUNNER_TEMP/migrations"
+          cp db/migrations/*.sql "$RUNNER_TEMP/migrations/"
+          go run github.com/pressly/goose/v3/cmd/goose@v3.30.2 -env=none -dir "$RUNNER_TEMP/migrations" validate
+
+      - name: go test
+        run: go test ./...
