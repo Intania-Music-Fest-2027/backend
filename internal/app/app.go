@@ -78,7 +78,7 @@ func registerRoutes(cfg config.Config, api huma.API, deps Deps, authSvc *auth.Se
 	pending := authSvc.Group(api, auth.LevelPending, "/api/v1")
 	admin := authSvc.Group(api, auth.LevelAdmin, "/api/v1/admin")
 
-	settingsSvc := settings.NewService(deps.Pool)
+	settingsSvc := settings.NewService(deps.Pool, deps.Clock)
 	inviteSvc := invite.NewService(deps.Pool, cfg.FrontendURL)
 
 	registerHealth(root, deps.Pool)
