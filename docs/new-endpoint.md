@@ -27,6 +27,7 @@ Why no repository interface: sqlc already gives a typed, tested data layer, and 
 ```
 HTTP request
   → chi router + middleware (logger, recoverer, CORS)          internal/app, internal/infra/httpx
+  → operation middleware: access level, 401 or 403 if denied    internal/feature/auth/access.go
   → Huma: decode JSON, validate input tags, 422 if invalid      routes.go (input struct)
   → handler: call the service, return its result or error       routes.go
   → service: transaction, row locks, call rules and sqlc        service.go
@@ -109,7 +110,7 @@ Merge these into the existing `const` block and `registry` map. Keep the order a
 
 Points to notice:
 
-- **One list.** The OpenAPI `code` enum and the `code` descriptions in `/openapi.json` come from the registry. The frontend gets the new codes without any other change.
+- **One list.** The statuses and the `code` descriptions in `/openapi.json` come from the registry. You still declare each code on the operation that returns it (step 6), so the docs show only the codes of that endpoint.
 - **Status in one place.** The caller passes only the code. `apierr.New` sets the status from the registry.
 - **No other lists.** `codeByStatus` maps only Huma's own errors (for example 409 from `huma.Error409Conflict`). Do not add feature codes there.
 
@@ -236,16 +237,26 @@ type redeemOutput struct {
 	}
 }
 
-func Register(v1 huma.API, svc *Service) {
-	huma.Register(v1, huma.Operation{
+func Register(user huma.API, svc *Service) {
+	huma.Register(user, apierr.WithErrors(huma.Operation{
 		OperationID: "redeem-code",
 		Method:      http.MethodPost,
 		Path:        "/codes/redeem",
 		Summary:     "Redeem a code for points",
 		Tags:        []string{"codes"},
-		Errors:      []int{http.StatusNotFound, http.StatusConflict},
-	}, func(ctx context.Context, in *redeemInput) (*redeemOutput, error) {
-		userID := uuid.Nil // TODO: take the user from the auth module when it exists
+	}, slices.Concat(
+		[]apierr.Doc{
+			apierr.NewDoc(apierr.CodeCodeNotFound, "The code does not exist."),
+			apierr.NewDoc(apierr.CodeAlreadyRedeemed, "You already used this code."),
+			apierr.NewDoc(apierr.CodeCodeFull, "The code reached its user limit."),
+			apierr.NewDoc(apierr.CodeCodeInactive, "The code is not active."),
+		},
+		apierr.BodyDocs(huma.ErrorDetail{Message: "expected string to match pattern ^[0-9A-Z]+$", Location: "body.code", Value: "abc"}),
+	)...), func(ctx context.Context, in *redeemInput) (*redeemOutput, error) {
+		userID, err := auth.UserID(ctx)
+		if err != nil {
+			return nil, err
+		}
 		pts, err := svc.Redeem(ctx, userID, in.Body.Code)
 		if err != nil {
 			return nil, err
@@ -259,11 +270,21 @@ func Register(v1 huma.API, svc *Service) {
 
 Points to notice:
 
-- **Paths.** `v1` is a Huma group with the prefix `/api/v1`, so the path `/codes/redeem` becomes `/api/v1/codes/redeem`. Admin routes use the `admin` group (`/api/v1/admin`).
+- **Paths.** `user` is a Huma group with the prefix `/api/v1`, so the path `/codes/redeem` becomes `/api/v1/codes/redeem`. Admin routes are on the `admin` group (`/api/v1/admin`).
 - **Error shape.** An apierr error gives `application/problem+json` with its `code` and its status. Any other error becomes a 500 `INTERNAL_ERROR` with a generic detail and no `errors`. Its text is never sent to the client. The server logs `unhandled_error` with the error type and, for a database error, the SQLSTATE and constraint. The message is not logged. In a 4xx response, a plain error is dropped too. Only `huma.ErrorDetail` entries reach the client, for example one per invalid field (see `Install` in `internal/infra/apierr/apierr.go`).
-- **`Errors`** lists the extra status codes so they show in `/docs`. The codes themselves come from `codes.go`.
+- **The group sets who may call the endpoint.** `registerRoutes` in `app.go` creates one group per access level with `authSvc.Group(api, level, prefix)` and gives each module the group that matches its routes. Pick the group in `app.go`:
+  - `public` (`auth.LevelNone`): anyone (the Google login and callback, logout). `root` has no prefix and holds health.
+  - `user` (`auth.LevelUser`): a signed-in user (session cookie).
+  - `admin` (`auth.LevelAdmin`, `/api/v1/admin`): an admin.
+  - `pending` (`auth.LevelPending`): passed Google but not signed up yet (the `imf_signup` cookie).
+
+  A module with routes at two levels takes two groups. The group runs the check before Huma parses the body, so the handler does not check auth. It still calls `auth.UserID(ctx)` when it needs the id. The group adds the 401 and 403 docs of its level, so do not list them. If you register a route outside these groups, `auth.CheckAccess` stops the server at startup.
+- **The error docs** (`apierr.WithErrors`) list the exact codes this endpoint can return, so `/docs` shows the right `code` enum and one example per code under each status. Do not set `Errors: []int{...}`: Huma would point every error status at one shared schema with all codes.
+  - List a code only if a code path can return it: the handler, the service, `rules.go`, or a middleware. Read them. Do not list a code "just in case".
+  - Use the real detail text. If a constant holds it (for example `auth.NotSignedInDetail`), use the same constant in the service and in the declaration.
+  - `INTERNAL_ERROR` (500) is added for you. An operation with a request body adds `apierr.BodyDocs(sample)` (`BAD_REQUEST`, `PAYLOAD_TOO_LARGE`, `VALIDATION_FAILED`). Validated query, path or header parameters add `apierr.ValidationDoc(sample)`. The 401 and 403 of the access level are added by the group.
 - **Never return `db.*` structs.** Copy the fields you want into the output struct.
-- **Auth is not built yet.** The `TODO:` marks where the user id will come from.
+- **The signed-in user.** The access middleware has already rejected signed-out callers. `auth.UserID(ctx)` returns the user id from the session cookie (it still returns a 401 `UNAUTHORIZED` error if there is none). See "Sign-in and sessions" in [architecture.md](architecture.md).
 
 Example 404 body from this endpoint:
 
@@ -276,10 +297,11 @@ Example 404 body from this endpoint:
 Build the services with constructors, then register the routes. No global variables.
 
 ```go
-func registerRoutes(v1, admin huma.API, deps Deps) {
+func registerRoutes(cfg config.Config, api huma.API, deps Deps, authSvc *auth.Service) {
+	user := authSvc.Group(api, auth.LevelUser, "/api/v1")
+
 	pointsSvc := points.NewService(deps.Pool)
-	codesSvc := codes.NewService(deps.Pool, pointsSvc)
-	codes.Register(v1, codesSvc)
+	codes.Register(user, codes.NewService(deps.Pool, pointsSvc))
 }
 ```
 
@@ -321,5 +343,6 @@ Skip this step unless `rules.go` has many cases that an integration test cannot 
 - [ ] Services and rules return apierr errors unwrapped.
 - [ ] Wire it in `registerRoutes`.
 - [ ] Integration test for the flow (required). Unit test for `rules.go` only when needed. Run `make test`.
-- [ ] Check it in `/docs` with `make dev`. Check the new codes in the `code` enum at `/openapi.json`.
+- [ ] The module is registered on the group with the right access level in `registerRoutes`, and every operation uses `apierr.WithErrors` with the exact codes it can return (no `Errors: []int`).
+- [ ] Check it in `/docs` with `make dev`. Each error status shows only this endpoint's codes, one example each.
 - [ ] Update docs that the change makes wrong (see "Keep docs in sync" in AGENTS.md).

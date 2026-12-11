@@ -9,11 +9,6 @@ FROM activities
 WHERE is_active
 ORDER BY sort_order, created_at;
 
--- name: GetUserRole :one
-SELECT role
-FROM users
-WHERE id = $1;
-
 -- name: GetScanUserByID :one
 SELECT id, nickname, first_name, last_name, student_id
 FROM users

@@ -145,19 +145,6 @@ func (q *Queries) GetScanUserByStudentID(ctx context.Context, studentID *string)
 	return i, err
 }
 
-const getUserRole = `-- name: GetUserRole :one
-SELECT role
-FROM users
-WHERE id = $1
-`
-
-func (q *Queries) GetUserRole(ctx context.Context, id uuid.UUID) (Role, error) {
-	row := q.db.QueryRow(ctx, getUserRole, id)
-	var role Role
-	err := row.Scan(&role)
-	return role, err
-}
-
 const hasScan = `-- name: HasScan :one
 SELECT EXISTS (SELECT 1 FROM scans WHERE activity_id = $1 AND user_id = $2)
 `

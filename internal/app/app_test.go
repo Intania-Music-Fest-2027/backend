@@ -187,7 +187,7 @@ func TestUnknownRoute_IsProblemJSON(t *testing.T) {
 	}
 }
 
-func TestOpenAPI_ProblemCodeEnumListsRegisteredCodes(t *testing.T) {
+func TestOpenAPI_NoSharedProblemSchema(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
 	status, _, body := get(t, s.Client, s.URL+"/openapi.json")
@@ -196,23 +196,14 @@ func TestOpenAPI_ProblemCodeEnumListsRegisteredCodes(t *testing.T) {
 	}
 	var doc struct {
 		Components struct {
-			Schemas map[string]struct {
-				Properties map[string]struct {
-					Enum []string `json:"enum"`
-				} `json:"properties"`
-			} `json:"schemas"`
+			Schemas map[string]json.RawMessage `json:"schemas"`
 		} `json:"components"`
 	}
 	if err := json.Unmarshal(body, &doc); err != nil {
 		t.Fatalf("decode openapi.json: %v", err)
 	}
-	problem, ok := doc.Components.Schemas["Problem"]
-	if !ok {
-		t.Fatalf("openapi.json has no Problem schema")
-	}
-	enum := problem.Properties["code"].Enum
-	if !contains(enum, "NOT_READY") || !contains(enum, "NOT_FOUND") {
-		t.Errorf("code enum %v, want NOT_READY and NOT_FOUND", enum)
+	if _, ok := doc.Components.Schemas["Problem"]; ok {
+		t.Errorf("openapi.json has a shared Problem schema, every error response must list only its own codes")
 	}
 }
 

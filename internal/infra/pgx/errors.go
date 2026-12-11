@@ -8,7 +8,10 @@ import (
 
 const uniqueViolation = "23505"
 
-func IsUniqueViolation(err error, constraint string) bool {
+func UniqueViolation(err error) (constraint string, ok bool) {
 	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == uniqueViolation && pgErr.ConstraintName == constraint
+	if errors.As(err, &pgErr) && pgErr.Code == uniqueViolation {
+		return pgErr.ConstraintName, true
+	}
+	return "", false
 }

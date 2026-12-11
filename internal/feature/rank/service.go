@@ -11,6 +11,8 @@ import (
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/apierr"
 )
 
+const closedDetail = "Group rank isn't open right now."
+
 type Service struct {
 	pool     *pgxpool.Pool
 	settings *settings.Service
@@ -25,8 +27,8 @@ func (s *Service) Groups(ctx context.Context) ([]Row, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !site.GroupRankPageOpen {
-		return nil, apierr.New(apierr.CodeRankClosed, "The group rank page is closed.")
+	if !site.RoundEngOpen || !site.GroupRankPageOpen {
+		return nil, apierr.New(apierr.CodeRankClosed, closedDetail)
 	}
 	counted, err := db.New(s.pool).CountUsersByEngGroup(ctx)
 	if err != nil {
@@ -38,5 +40,5 @@ func (s *Service) Groups(ctx context.Context) ([]Row, error) {
 			counts[*c.EngGroup] = int(c.Members)
 		}
 	}
-	return Ranked(canonicalGroups, counts), nil
+	return Ranked(EngGroups, counts), nil
 }

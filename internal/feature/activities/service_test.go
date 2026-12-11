@@ -47,6 +47,7 @@ type pointRow struct {
 	Source    string
 	RefID     uuid.UUID
 	CreatedBy uuid.UUID
+	Reason    string
 }
 
 func TestAward_ByStudentID(t *testing.T) {
@@ -77,7 +78,7 @@ func TestAward_ByStudentID(t *testing.T) {
 		t.Error("scannedAt is zero")
 	}
 	wantScans(t, pool, []scanRow{{ID: res.ScanID, ActivityID: act, UserID: me.ID, CreatedBy: staff.ID}})
-	wantPoints(t, pool, []pointRow{{UserID: me.ID, Amount: 3, Source: "scan", RefID: res.ScanID, CreatedBy: staff.ID}})
+	wantPoints(t, pool, []pointRow{{UserID: me.ID, Amount: 3, Source: "scan", RefID: res.ScanID, CreatedBy: staff.ID, Reason: "Photo booth"}})
 }
 
 func TestAward_ByQR(t *testing.T) {
@@ -96,7 +97,7 @@ func TestAward_ByQR(t *testing.T) {
 	if res.User.ID != me.ID || res.PointsAwarded != 5 {
 		t.Errorf("result = %+v, want user 2 with 5 points", res)
 	}
-	wantPoints(t, pool, []pointRow{{UserID: me.ID, Amount: 5, Source: "scan", RefID: res.ScanID, CreatedBy: staff.ID}})
+	wantPoints(t, pool, []pointRow{{UserID: me.ID, Amount: 5, Source: "scan", RefID: res.ScanID, CreatedBy: staff.ID, Reason: "Quiz"}})
 }
 
 func TestAward_AdminCanScan(t *testing.T) {
@@ -206,6 +207,29 @@ func TestAward_SameKeyTwiceReplaysOriginal(t *testing.T) {
 		t.Error("second award must be replayed")
 	}
 	wantSameResult(t, second, first)
+	if n := count(t, pool, "scans"); n != 1 {
+		t.Errorf("scans = %d, want 1", n)
+	}
+	if n := count(t, pool, "point_transactions"); n != 1 {
+		t.Errorf("point rows = %d, want 1", n)
+	}
+}
+
+func TestAward_SameKeyForOtherActivityConflicts(t *testing.T) {
+	t.Parallel()
+	svc, pool := newService(t, nil)
+	openScans(t, pool)
+	staff := insertUser(t, pool, 1, "staff")
+	me := insertUser(t, pool, 2, "user")
+	quiz := insertActivity(t, pool, "Quiz", 4, false, true, 0)
+	dance := insertActivity(t, pool, "Dance", 2, false, true, 1)
+	key := uuid.New()
+
+	if _, err := svc.Award(context.Background(), staff.ID, quiz, studentTarget(me), key); err != nil {
+		t.Fatalf("first award: %v", err)
+	}
+	_, err := svc.Award(context.Background(), staff.ID, dance, studentTarget(me), key)
+	wantCode(t, err, apierr.CodeConflict)
 	if n := count(t, pool, "scans"); n != 1 {
 		t.Errorf("scans = %d, want 1", n)
 	}
@@ -399,6 +423,29 @@ func TestAward_PointsAreFixedAtAwardTime(t *testing.T) {
 	}
 }
 
+func TestAward_ReasonKeepsNameAtAwardTime(t *testing.T) {
+	t.Parallel()
+	svc, pool := newService(t, nil)
+	openScans(t, pool)
+	staff := insertUser(t, pool, 1, "staff")
+	me := insertUser(t, pool, 2, "user")
+	act := insertActivity(t, pool, "Dance", 2, true, true, 0)
+
+	first, err := svc.Award(context.Background(), staff.ID, act, studentTarget(me), uuid.New())
+	if err != nil {
+		t.Fatalf("first award: %v", err)
+	}
+	exec(t, pool, `UPDATE activities SET name = 'Dance battle' WHERE id = $1`, act)
+	second, err := svc.Award(context.Background(), staff.ID, act, studentTarget(me), uuid.New())
+	if err != nil {
+		t.Fatalf("second award: %v", err)
+	}
+	wantPoints(t, pool, []pointRow{
+		{UserID: me.ID, Amount: 2, Source: "scan", RefID: first.ScanID, CreatedBy: staff.ID, Reason: "Dance"},
+		{UserID: me.ID, Amount: 2, Source: "scan", RefID: second.ScanID, CreatedBy: staff.ID, Reason: "Dance battle"},
+	})
+}
+
 func TestPreview_ShowsPersonAndWritesNothing(t *testing.T) {
 	t.Parallel()
 	svc, pool := newService(t, nil)
@@ -581,9 +628,8 @@ func wantScans(t *testing.T, pool *pgxpool.Pool, want []scanRow) {
 func wantPoints(t *testing.T, pool *pgxpool.Pool, want []pointRow) {
 	t.Helper()
 	rows, err := pool.Query(context.Background(), `
-SELECT user_id, amount, source::text, ref_id, created_by
+SELECT user_id, amount, source::text, ref_id, created_by, COALESCE(reason, '')
 FROM point_transactions
-WHERE reason IS NULL
 ORDER BY id`)
 	if err != nil {
 		t.Fatalf("read points: %v", err)
@@ -592,7 +638,7 @@ ORDER BY id`)
 	var got []pointRow
 	for rows.Next() {
 		var r pointRow
-		if err := rows.Scan(&r.UserID, &r.Amount, &r.Source, &r.RefID, &r.CreatedBy); err != nil {
+		if err := rows.Scan(&r.UserID, &r.Amount, &r.Source, &r.RefID, &r.CreatedBy, &r.Reason); err != nil {
 			t.Fatal(err)
 		}
 		got = append(got, r)

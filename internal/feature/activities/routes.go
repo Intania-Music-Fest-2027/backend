@@ -3,10 +3,14 @@ package activities
 import (
 	"context"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
+
+	"github.com/Intania-Music-Fest-2027/backend/internal/feature/auth"
+	"github.com/Intania-Music-Fest-2027/backend/internal/infra/apierr"
 )
 
 type ScanTarget struct {
@@ -86,20 +90,34 @@ type mineOutput struct {
 	}
 }
 
-func Register(v1 huma.API, svc *Service) {
-	huma.Register(v1, huma.Operation{
+func Register(user huma.API, svc *Service) {
+	scanDocs := []apierr.Doc{
+		apierr.NewDoc(apierr.CodeForbidden, notStaffDetail),
+		apierr.NewDoc(apierr.CodeFeatureClosed, scansClosedDetail),
+		apierr.NewDoc(apierr.CodeActivityNotFound, activityNotFoundDetail),
+		apierr.NewDoc(apierr.CodeActivityInactive, activityInactiveDetail),
+		apierr.NewDoc(apierr.CodeUserNotFound, userNotFoundDetail),
+		apierr.NewDoc(apierr.CodeQRInvalid, qrInvalidDetail),
+		apierr.NewDoc(apierr.CodeQRExpired, qrExpiredDetail),
+	}
+	bodyDocs := apierr.BodyDocs(huma.ErrorDetail{Message: oneTargetDetail, Location: "body"})
+
+	huma.Register(user, apierr.WithErrors(huma.Operation{
 		OperationID: "activity-scan-preview",
 		Method:      http.MethodPost,
 		Path:        "/staff/activity-scans/preview",
 		Summary:     "Show who will get activity points, without giving them",
 		Tags:        []string{"activities"},
-		Errors:      []int{http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound, http.StatusConflict},
-	}, func(ctx context.Context, in *previewInput) (*previewOutput, error) {
+	}, slices.Concat(scanDocs, bodyDocs)...), func(ctx context.Context, in *previewInput) (*previewOutput, error) {
+		staffID, err := auth.UserID(ctx)
+		if err != nil {
+			return nil, err
+		}
 		target, err := ParseTarget(in.Body.QR, in.Body.StudentID)
 		if err != nil {
 			return nil, err
 		}
-		p, err := svc.Preview(ctx, callerID(ctx), in.Body.ActivityID, target)
+		p, err := svc.Preview(ctx, staffID, in.Body.ActivityID, target)
 		if err != nil {
 			return nil, err
 		}
@@ -110,33 +128,38 @@ func Register(v1 huma.API, svc *Service) {
 		return out, nil
 	})
 
-	huma.Register(v1, huma.Operation{
+	huma.Register(user, apierr.WithErrors(huma.Operation{
 		OperationID: "activity-scan-award",
 		Method:      http.MethodPost,
 		Path:        "/staff/activity-scans",
 		Summary:     "Give activity points to a person",
 		Tags:        []string{"activities"},
-		Errors:      []int{http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound, http.StatusConflict},
-	}, func(ctx context.Context, in *awardInput) (*scanOutput, error) {
+	}, slices.Concat(scanDocs, []apierr.Doc{
+		apierr.NewDoc(apierr.CodeAlreadyScanned, alreadyScannedDetail),
+		apierr.NewDoc(apierr.CodeConflict, keyReusedDetail),
+	}, bodyDocs)...), func(ctx context.Context, in *awardInput) (*scanOutput, error) {
+		staffID, err := auth.UserID(ctx)
+		if err != nil {
+			return nil, err
+		}
 		target, err := ParseTarget(in.Body.QR, in.Body.StudentID)
 		if err != nil {
 			return nil, err
 		}
-		res, err := svc.Award(ctx, callerID(ctx), in.Body.ActivityID, target, in.Body.IdempotencyKey)
+		res, err := svc.Award(ctx, staffID, in.Body.ActivityID, target, in.Body.IdempotencyKey)
 		if err != nil {
 			return nil, err
 		}
 		return &scanOutput{Body: toScanBody(res)}, nil
 	})
 
-	// TODO: require a signed-in user when the auth module exists
-	huma.Register(v1, huma.Operation{
+	huma.Register(user, apierr.WithErrors(huma.Operation{
 		OperationID: "activities-list",
 		Method:      http.MethodGet,
 		Path:        "/activities",
 		Summary:     "List active activities",
 		Tags:        []string{"activities"},
-	}, func(ctx context.Context, _ *struct{}) (*listOutput, error) {
+	}), func(ctx context.Context, _ *struct{}) (*listOutput, error) {
 		rows, err := svc.ListActive(ctx)
 		if err != nil {
 			return nil, err
@@ -148,14 +171,18 @@ func Register(v1 huma.API, svc *Service) {
 		return out, nil
 	})
 
-	huma.Register(v1, huma.Operation{
+	huma.Register(user, apierr.WithErrors(huma.Operation{
 		OperationID: "me-activities",
 		Method:      http.MethodGet,
 		Path:        "/me/activities",
 		Summary:     "List my activity scans and activity points",
 		Tags:        []string{"activities"},
-	}, func(ctx context.Context, _ *struct{}) (*mineOutput, error) {
-		mine, err := svc.Mine(ctx, callerID(ctx))
+	}), func(ctx context.Context, _ *struct{}) (*mineOutput, error) {
+		userID, err := auth.UserID(ctx)
+		if err != nil {
+			return nil, err
+		}
+		mine, err := svc.Mine(ctx, userID)
 		if err != nil {
 			return nil, err
 		}
@@ -173,11 +200,6 @@ func Register(v1 huma.API, svc *Service) {
 		out.Body.TotalActivityPoints = mine.TotalPoints
 		return out, nil
 	})
-}
-
-// TODO: take the caller from the auth module when it exists
-func callerID(context.Context) uuid.UUID {
-	return uuid.Nil
 }
 
 func toScanBody(r Result) scanBody {

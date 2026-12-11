@@ -16,7 +16,19 @@ import (
 	infrapgx "github.com/Intania-Music-Fest-2027/backend/internal/infra/pgx"
 )
 
-const idempotencyKeyConstraint = "scans_idempotency_key_key"
+const (
+	idempotencyKeyConstraint = "scans_idempotency_key_key"
+
+	notStaffDetail         = "Only staff can scan for activity points."
+	scansClosedDetail      = "Activity scans are closed."
+	activityNotFoundDetail = "The activity does not exist."
+	activityInactiveDetail = "The activity is switched off."
+	alreadyScannedDetail   = "This person already got points for this activity."
+	userNotFoundDetail     = "No user matches this QR code or student ID."
+	qrInvalidDetail        = "The QR code is not valid."
+	qrExpiredDetail        = "The QR code has expired. Ask the person to refresh it."
+	keyReusedDetail        = "This idempotency key was already used for a different activity."
+)
 
 var (
 	ErrQRInvalid = errors.New("qr invalid")
@@ -94,10 +106,10 @@ type MyActivities struct {
 
 func (s *Service) Award(ctx context.Context, staffID, activityID uuid.UUID, target Target, key uuid.UUID) (Result, error) {
 	res, err := s.award(ctx, staffID, activityID, target, key)
-	if !infrapgx.IsUniqueViolation(err, idempotencyKeyConstraint) {
+	if constraint, ok := infrapgx.UniqueViolation(err); !ok || constraint != idempotencyKeyConstraint {
 		return res, err
 	}
-	res, found, err := findByKey(ctx, db.New(s.pool), key)
+	res, found, err := replay(ctx, db.New(s.pool), key, activityID)
 	if err != nil {
 		return Result{}, err
 	}
@@ -121,7 +133,7 @@ func (s *Service) award(ctx context.Context, staffID, activityID uuid.UUID, targ
 	if err := checkOpen(ctx, q); err != nil {
 		return Result{}, err
 	}
-	if res, found, err := findByKey(ctx, q, key); err != nil || found {
+	if res, found, err := replay(ctx, q, key, activityID); err != nil || found {
 		return res, err
 	}
 	act, err := getActivity(ctx, q, activityID)
@@ -137,7 +149,7 @@ func (s *Service) award(ctx context.Context, staffID, activityID uuid.UUID, targ
 		if err := q.LockUserForScan(ctx, user.ID); err != nil {
 			return Result{}, fmt.Errorf("lock user for scan: %w", err)
 		}
-		if res, found, err := findByKey(ctx, q, key); err != nil || found {
+		if res, found, err := replay(ctx, q, key, activityID); err != nil || found {
 			return res, err
 		}
 		scanned, err := q.HasScan(ctx, db.HasScanParams{ActivityID: act.ID, UserID: user.ID})
@@ -145,7 +157,7 @@ func (s *Service) award(ctx context.Context, staffID, activityID uuid.UUID, targ
 			return Result{}, fmt.Errorf("has scan: %w", err)
 		}
 		if scanned {
-			return Result{}, apierr.New(apierr.CodeAlreadyScanned, "This person already got points for this activity.")
+			return Result{}, apierr.New(apierr.CodeAlreadyScanned, alreadyScannedDetail)
 		}
 	}
 
@@ -163,6 +175,7 @@ func (s *Service) award(ctx context.Context, staffID, activityID uuid.UUID, targ
 		Amount:    act.Points,
 		Source:    db.PointSourceScan,
 		RefID:     &scan.ID,
+		Reason:    &act.Name,
 		CreatedBy: &staffID,
 	}); err != nil {
 		return Result{}, err
@@ -248,9 +261,9 @@ func (s *Service) resolveUser(ctx context.Context, q *db.Queries, t Target) (Per
 		id, qrErr := s.qr.ResolveUser(ctx, t.QR)
 		switch {
 		case errors.Is(qrErr, ErrQRExpired):
-			return Person{}, apierr.New(apierr.CodeQRExpired, "The QR code has expired. Ask the person to refresh it.")
+			return Person{}, apierr.New(apierr.CodeQRExpired, qrExpiredDetail)
 		case errors.Is(qrErr, ErrQRInvalid):
-			return Person{}, apierr.New(apierr.CodeQRInvalid, "The QR code is not valid.")
+			return Person{}, apierr.New(apierr.CodeQRInvalid, qrInvalidDetail)
 		case qrErr != nil:
 			return Person{}, fmt.Errorf("resolve qr: %w", qrErr)
 		}
@@ -260,10 +273,10 @@ func (s *Service) resolveUser(ctx context.Context, q *db.Queries, t Target) (Per
 		sRow, err = q.GetScanUserByStudentID(ctx, &t.StudentID)
 		row = db.GetScanUserByIDRow(sRow)
 	default:
-		return Person{}, apierr.New(apierr.CodeValidationFailed, "Send exactly one of qr or studentId.")
+		return Person{}, apierr.New(apierr.CodeValidationFailed, oneTargetDetail)
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
-		return Person{}, apierr.New(apierr.CodeUserNotFound, "No user matches this QR code or student ID.")
+		return Person{}, apierr.New(apierr.CodeUserNotFound, userNotFoundDetail)
 	}
 	if err != nil {
 		return Person{}, fmt.Errorf("get scan user: %w", err)
@@ -297,7 +310,7 @@ func checkOpen(ctx context.Context, q *db.Queries) error {
 		return fmt.Errorf("get site settings: %w", err)
 	}
 	if !site.ScanOpen {
-		return apierr.New(apierr.CodeFeatureClosed, "Activity scans are closed.")
+		return apierr.New(apierr.CodeFeatureClosed, scansClosedDetail)
 	}
 	return nil
 }
@@ -305,13 +318,13 @@ func checkOpen(ctx context.Context, q *db.Queries) error {
 func getActivity(ctx context.Context, q *db.Queries, id uuid.UUID) (Activity, error) {
 	row, err := q.GetActivity(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return Activity{}, apierr.New(apierr.CodeActivityNotFound, "The activity does not exist.")
+		return Activity{}, apierr.New(apierr.CodeActivityNotFound, activityNotFoundDetail)
 	}
 	if err != nil {
 		return Activity{}, fmt.Errorf("get activity: %w", err)
 	}
 	if !row.IsActive {
-		return Activity{}, apierr.New(apierr.CodeActivityInactive, "The activity is switched off.")
+		return Activity{}, apierr.New(apierr.CodeActivityInactive, activityInactiveDetail)
 	}
 	return Activity{
 		ID:          row.ID,
@@ -320,6 +333,17 @@ func getActivity(ctx context.Context, q *db.Queries, id uuid.UUID) (Activity, er
 		Points:      row.Points,
 		AllowRepeat: row.AllowRepeat,
 	}, nil
+}
+
+func replay(ctx context.Context, q *db.Queries, key, activityID uuid.UUID) (Result, bool, error) {
+	res, found, err := findByKey(ctx, q, key)
+	if err != nil || !found {
+		return Result{}, false, err
+	}
+	if res.Activity.ID != activityID {
+		return Result{}, false, apierr.New(apierr.CodeConflict, keyReusedDetail)
+	}
+	return res, true, nil
 }
 
 func findByKey(ctx context.Context, q *db.Queries, key uuid.UUID) (Result, bool, error) {
@@ -347,5 +371,5 @@ func findByKey(ctx context.Context, q *db.Queries, key uuid.UUID) (Result, bool,
 }
 
 func errNotStaff() error {
-	return apierr.New(apierr.CodeForbidden, "Only staff can scan for activity points.")
+	return apierr.New(apierr.CodeForbidden, notStaffDetail)
 }

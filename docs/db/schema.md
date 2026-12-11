@@ -194,7 +194,7 @@ Everyone who has signed up, including staff and admins. A row is created only wh
 | `first_name`, `last_name`, `nickname` | varchar | `nickname` is optional |
 | `phone` | varchar(10) | Digits only |
 | `gender` | text | `male` / `female` / `lgbtq` / `unspecified`, validated by the backend |
-| `eng_group` | text | Engineering group: `A`–`T` and `Dog` (21 groups), validated by the backend. Only for `eng_student` |
+| `eng_group` | text | Engineering group: `A`–`T` without `D`, `I`, `O`, plus `Dog` (18 groups), validated by the backend. Only for `eng_student` |
 | `invite_code` | char(6) UK | This user's own invite code: 6 chars `0-9A-Z`, upper-case, validated by the backend. Generated without look-alike characters (`0 O 1 I L`) |
 | `invited_by` | uuid FK → users | Whose invite code this user entered on the sign-up form. Only set at sign-up (or by an admin). **on delete: set null** |
 | `eng_granted` | boolean | Admin manually granted ENG reward access |
@@ -203,7 +203,19 @@ Everyone who has signed up, including staff and admins. A row is created only wh
 | `created_at` | timestamptz | Signed up at |
 | `updated_at` | timestamptz | Last profile edit |
 
-**Invite codes** are always on (no switch). A user enters at most one invite code, only on the sign-up form. One person's code can be used by any number of people, and both sides get points (`eng_*_points` if the inviter is an `eng_student`, otherwise `other_*_points`). Admin codes (`codes`) are separate and can be limited with `max_users`.
+**Invite codes** are always on (no switch). A user enters at most one invite code, only on the sign-up form. After sign-up, typed codes are admin codes (`codes`). One person's code can be used by any number of people, and both sides get points (`eng_*_points` if the inviter is an `eng_student`, otherwise `other_*_points`). Admin codes (`codes`) are separate and can be limited with `max_users`.
+
+**Invite flow** (`internal/feature/invite`). Codes are generated from `23456789ABCDEFGHJKMNPQRSTUVWXYZ` (no look-alikes). Input is trimmed and upper-cased, then must be 6 chars `0-9A-Z`. Applying a code runs in one transaction: lock the invitee row (`FOR NO KEY UPDATE`, which does not block the foreign-key checks of other invites), reject `ALREADY_INVITED` (409) / `INVITE_NOT_FOUND` (404) / `SELF_INVITE` (400), read the rates from `site_settings` at that moment, set `invited_by` only while it is NULL, then write one `inviter` row and one `invitee` row in `point_transactions` (`created_by` NULL). A rate of 0 writes no row, because `amount <> 0`. `eng_granted` is never touched. `GET /api/v1/invite/{code}` (public) returns 200 `{ valid, inviterNickname }` for known and unknown codes alike, so it can't be used to find which codes exist. The invite summary's `invitePoints` is the sum of the user's `inviter` rows only (points for friends they invited, not their own sign-up bonus).
+
+**Sign-up** (`POST /api/v1/signup`, `internal/feature/signup`) creates the row. It needs the sign-up cookie from Google sign-in and `pdpaConsent: true`.
+- `email`, `student_id`, `year` and `faculty` come from the verified Google account, not the form.
+- `user_type`: `eng_student` or `chula_student` for `@student.chula.ac.th` (by faculty). Any other account picks `chula_staff`, `chula_alumni` or `other` on the form; `GET /api/v1/signup/prefill` tells the form to pre-select `chula_staff` for `@chula.ac.th`.
+- The open round comes from `site_settings`: `external` when `round_chula_open` and `round_external_open` are on, else `chula` when `round_chula_open` is on, else `eng` when `round_eng_open` is on, else closed.
+- Who may sign up: `eng_student` from the eng round on, `chula_student` from the chula round on, `chula_staff`, `chula_alumni` and `other` only in the external round. Anyone else gets `403 REGISTRATION_CLOSED`.
+- `round` is the open round at sign-up. Students can't be `external`, so a student who signs up in the external round gets `chula`.
+- A second sign-up for the same email or student id gets `409 ALREADY_SIGNED_UP`.
+- `invite_code` (the user's own) comes from the invite module's generator. If two sign-ups race to the same free code, the insert is retried with a new code (up to 3 tries, each in a savepoint).
+- The optional `inviterCode` field applies someone else's code in the same transaction (see the invite flow above). Blank (or only spaces) means no inviter. A malformed code gets `422 VALIDATION_FAILED` before the round or account is checked; an unknown code gets `404 INVITE_NOT_FOUND`. Either way no user is created.
 
 **ENG reward access** isn't a column. A user has it if any of these is true:
 - `user_type = eng_student`
@@ -222,7 +234,11 @@ Everyone who has signed up, including staff and admins. A row is created only wh
 
 **Indexes:** `invited_by` · `created_at` · `eng_group`
 
-**Group Rank** (`GET /api/v1/rank/groups`, public) counts `users` rows per `eng_group`. It always lists the 21 groups in this order: `A` to `T`, then `Dog`. A group with no users has 0 members. An `eng_group` value that is not in this list is ignored. The list is sorted by members, highest first. Groups with the same members share a rank with RANK semantics (1, 2, 2, 4). Inside a tie, the list order is kept. The endpoint returns `403 RANK_CLOSED` while `site_settings.group_rank_page_open` is off.
+**Dashboard** (`GET /api/v1/admin/dashboard`) is admin only: 401 `UNAUTHORIZED` when signed out (or the session user no longer exists), 403 `FORBIDDEN` when `users.role` is not `admin` (`user` and `staff` are denied). The role is read from the database before any dashboard query. It counts only `users.role = 'user'`. Staff and admins are left out of every number. A user with `invited_by` set counts as invited even if the inviter is staff or an admin. All numbers are raw counts and come from one read-only `REPEATABLE READ` transaction, so they share one snapshot. `target` is `site_settings.registration_target`.
+- `by_gender`: always `male`, `female`, `lgbtq`, `unspecified`, in this order, 0 when empty. Another `gender` value is ignored.
+- `by_year`: the `year` as a string, ascending by number, only years that exist. Then `none` (year IS NULL), always present.
+- `by_faculty`: the 2-char `faculty` code, ascending. Then `none` (faculty IS NULL), always present. Names are mapped by the frontend.
+- `daily`: sign-ups per `Asia/Bangkok` day, ascending. Only days with at least one counted sign-up are listed, so days with no sign-ups are left out. Empty when there are no counted users.
 
 ### point_transactions
 
@@ -267,6 +283,8 @@ Codes an admin creates for users to type in for points after sign-up ("Redeem Co
 | `created_at` | timestamptz | |
 
 **Constraints:** `code = upper(code)` · `points > 0` · `max_users > 0`
+
+**Validation:** check a new admin code with `invite.ValidateAdminCode`. It trims and upper-cases the code, allows `^[A-Z0-9-]{4,32}$`, and rejects codes that the invite generator could make (6 chars from `23456789ABCDEFGHJKMNPQRSTUVWXYZ`), so admin codes and invite codes never look alike.
 
 ### redeems
 
@@ -374,7 +392,7 @@ A single row (`CHECK (id = 1)`) holding every admin switch and number. The migra
 | `round_eng_open` | false | Engineering early-bird registration (`round = eng`) |
 | `round_chula_open` | false | Chula registration (`round = chula`) |
 | `round_external_open` | false | Gmail / outside registration (`round = external`). Only works while `round_chula_open` is on |
-| `group_rank_page_open` | false | Group Rank page visible. While off, `GET /api/v1/rank/groups` returns 403 `RANK_CLOSED` |
+| `group_rank_page_open` | false | Group Rank page visible |
 | `reward_page_open` | false | Reward page visible |
 | `map_page_open` | false | Map page visible |
 | `eng_inviter_points` | 2 | Points to the inviter when the inviter is an `eng_student` |
@@ -389,5 +407,5 @@ A single row (`CHECK (id = 1)`) holding every admin switch and number. The migra
 | `food_ticket_open` | false | Staff can scan food-ticket pickup |
 | `event_entry_open` | false | Staff can scan event entry |
 | `scan_open` | false | Staff can scan at activities |
-| `registration_target` | 12000 | Sign-up target shown on the dashboard |
+| `registration_target` | 12000 | Sign-up target. Returned as `target` by `GET /api/v1/admin/dashboard` |
 | `updated_at` | now() | Last change |

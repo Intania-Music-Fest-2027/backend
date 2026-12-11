@@ -10,25 +10,25 @@ import (
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/pgx"
 )
 
-func TestIsUniqueViolation(t *testing.T) {
+func TestUniqueViolation(t *testing.T) {
 	t.Parallel()
-	cases := []struct {
-		name string
-		err  error
-		want bool
+	tests := []struct {
+		name       string
+		err        error
+		constraint string
+		ok         bool
 	}{
-		{name: "matching constraint", err: &pgconn.PgError{Code: "23505", ConstraintName: "scans_idempotency_key_key"}, want: true},
-		{name: "wrapped", err: fmt.Errorf("insert: %w", &pgconn.PgError{Code: "23505", ConstraintName: "scans_idempotency_key_key"}), want: true},
-		{name: "other constraint", err: &pgconn.PgError{Code: "23505", ConstraintName: "users_email_key"}, want: false},
-		{name: "other sqlstate", err: &pgconn.PgError{Code: "23503", ConstraintName: "scans_idempotency_key_key"}, want: false},
-		{name: "plain error", err: errors.New("boom"), want: false},
-		{name: "nil", err: nil, want: false},
+		{"wrapped unique violation", fmt.Errorf("create user: %w", &pgconn.PgError{Code: "23505", ConstraintName: "users_email_key"}), "users_email_key", true},
+		{"other database error", &pgconn.PgError{Code: "23503", ConstraintName: "users_invited_by_fkey"}, "", false},
+		{"not a database error", errors.New("boom"), "", false},
+		{"nil", nil, "", false},
 	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := pgx.IsUniqueViolation(c.err, "scans_idempotency_key_key"); got != c.want {
-				t.Errorf("IsUniqueViolation = %v, want %v", got, c.want)
+			constraint, ok := pgx.UniqueViolation(tt.err)
+			if constraint != tt.constraint || ok != tt.ok {
+				t.Errorf("UniqueViolation = %q, %v, want %q, %v", constraint, ok, tt.constraint, tt.ok)
 			}
 		})
 	}
