@@ -12,6 +12,49 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AccountKind string
+
+const (
+	AccountKindStudent  AccountKind = "student"
+	AccountKindStaff    AccountKind = "staff"
+	AccountKindExternal AccountKind = "external"
+)
+
+func (e *AccountKind) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = AccountKind(s)
+	case string:
+		*e = AccountKind(s)
+	default:
+		return fmt.Errorf("unsupported scan type for AccountKind: %T", src)
+	}
+	return nil
+}
+
+type NullAccountKind struct {
+	AccountKind AccountKind
+	Valid       bool // Valid is true if AccountKind is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullAccountKind) Scan(value interface{}) error {
+	if value == nil {
+		ns.AccountKind, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.AccountKind.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullAccountKind) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.AccountKind), nil
+}
+
 type AttendanceKind string
 
 const (
@@ -228,6 +271,49 @@ func (ns NullRole) Value() (driver.Value, error) {
 	return string(ns.Role), nil
 }
 
+type SignupOutcome string
+
+const (
+	SignupOutcomeClosed   SignupOutcome = "closed"
+	SignupOutcomeToForm   SignupOutcome = "to_form"
+	SignupOutcomeSignedUp SignupOutcome = "signed_up"
+)
+
+func (e *SignupOutcome) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = SignupOutcome(s)
+	case string:
+		*e = SignupOutcome(s)
+	default:
+		return fmt.Errorf("unsupported scan type for SignupOutcome: %T", src)
+	}
+	return nil
+}
+
+type NullSignupOutcome struct {
+	SignupOutcome SignupOutcome
+	Valid         bool // Valid is true if SignupOutcome is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullSignupOutcome) Scan(value interface{}) error {
+	if value == nil {
+		ns.SignupOutcome, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.SignupOutcome.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullSignupOutcome) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.SignupOutcome), nil
+}
+
 type UserType string
 
 const (
@@ -351,6 +437,13 @@ type Scan struct {
 	CreatedBy      *uuid.UUID
 	IdempotencyKey uuid.UUID
 	CreatedAt      pgtype.Timestamptz
+}
+
+type SignupEvent struct {
+	ID          uuid.UUID
+	AccountKind AccountKind
+	Outcome     SignupOutcome
+	CreatedAt   pgtype.Timestamptz
 }
 
 type SiteSetting struct {

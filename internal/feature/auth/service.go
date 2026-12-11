@@ -17,6 +17,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/Intania-Music-Fest-2027/backend/internal/db"
+	"github.com/Intania-Music-Fest-2027/backend/internal/feature/settings"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/apierr"
 )
 
@@ -32,14 +33,15 @@ type Config struct {
 }
 
 type Service struct {
-	pool   *pgxpool.Pool
-	oidc   OIDC
-	signer signer
-	secure bool
+	pool     *pgxpool.Pool
+	oidc     OIDC
+	settings *settings.Service
+	signer   signer
+	secure   bool
 }
 
-func NewService(pool *pgxpool.Pool, oidc OIDC, cfg Config) *Service {
-	return &Service{pool: pool, oidc: oidc, signer: signer{key: []byte(cfg.SessionSecret)}, secure: cfg.SecureCookies}
+func NewService(pool *pgxpool.Pool, oidc OIDC, settingsSvc *settings.Service, cfg Config) *Service {
+	return &Service{pool: pool, oidc: oidc, settings: settingsSvc, signer: signer{key: []byte(cfg.SessionSecret)}, secure: cfg.SecureCookies}
 }
 
 func (s *Service) StartLogin(studentAccount bool) (authURL string, oauth http.Cookie) {
@@ -82,6 +84,15 @@ func (s *Service) FinishLogin(ctx context.Context, oauthToken, state, code strin
 
 	userID, err := db.New(s.pool).GetUserIDByEmail(ctx, id.Email)
 	if errors.Is(err, pgx.ErrNoRows) {
+		site, err := s.settings.Get(ctx)
+		if err != nil {
+			return http.Cookie{}, false, err
+		}
+		if _, ok := SignUpRound(id, OpenRounds{Eng: site.RoundEngOpen, Chula: site.RoundChulaOpen, External: site.RoundExternalOpen}); !ok {
+			RecordSignupEvent(ctx, db.New(s.pool), id, db.SignupOutcomeClosed)
+			return http.Cookie{}, false, apierr.New(apierr.CodeRegistrationClosed, RegistrationClosedDetail)
+		}
+		RecordSignupEvent(ctx, db.New(s.pool), id, db.SignupOutcomeToForm)
 		token := s.signer.sign(purposePending, id.Email, now.Add(pendingTTL))
 		return s.cookie(pendingCookie, "/", token, pendingTTL), true, nil
 	}
@@ -90,6 +101,13 @@ func (s *Service) FinishLogin(ctx context.Context, oauthToken, state, code strin
 	}
 	slog.InfoContext(ctx, "login", "user_id", userID)
 	return s.SessionCookie(userID), false, nil
+}
+
+func RecordSignupEvent(ctx context.Context, q *db.Queries, id Identity, outcome db.SignupOutcome) {
+	err := q.InsertSignupEvent(ctx, db.InsertSignupEventParams{AccountKind: db.AccountKind(id.Kind), Outcome: outcome})
+	if err != nil {
+		apierr.LogUnhandled(ctx, fmt.Errorf("record signup event: %w", err))
+	}
 }
 
 func (s *Service) RequireAdmin(ctx context.Context) error {

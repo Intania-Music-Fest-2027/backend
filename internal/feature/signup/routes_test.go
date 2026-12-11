@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Intania-Music-Fest-2027/backend/internal/apptest"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/auth"
@@ -51,10 +52,12 @@ func TestSignup_WithoutGoogleSignInInvalidBodyIsUnauthorized(t *testing.T) {
 	}
 }
 
-func TestSignup_RegistrationClosed(t *testing.T) {
+func TestSignup_RoundClosedAfterGoogleSignIn(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
+	openRounds(t, s, "round_eng_open")
 	startSignup(t, s, engEmail)
+	closeRounds(t, s, "round_eng_open")
 	resp := s.Do(t, http.MethodPost, "/api/v1/signup", engForm())
 	if resp.StatusCode != http.StatusForbidden || resp.Code(t) != "REGISTRATION_CLOSED" {
 		t.Errorf("status %d, body %s", resp.StatusCode, resp.Body)
@@ -135,6 +138,17 @@ func TestSignup_EngStudent(t *testing.T) {
 	if round != "eng" {
 		t.Errorf("round %q, want eng", round)
 	}
+	var outcomes []string
+	rows, err := s.Pool.Query(context.Background(), "SELECT outcome::text FROM signup_events ORDER BY id")
+	if err == nil {
+		outcomes, err = pgx.CollectRows(rows, pgx.RowTo[string])
+	}
+	if err != nil {
+		t.Fatalf("read signup events: %v", err)
+	}
+	if !slices.Equal(outcomes, []string{"to_form", "signed_up"}) {
+		t.Errorf("signup events %q, want to_form then signed_up", outcomes)
+	}
 
 	me := s.Do(t, http.MethodGet, "/api/v1/me", nil)
 	if me.StatusCode != http.StatusOK || decode(t, me).Email != engEmail {
@@ -190,6 +204,7 @@ func TestSignupPrefill(t *testing.T) {
 		t.Run(tt.email, func(t *testing.T) {
 			t.Parallel()
 			s := apptest.NewServer(t)
+			openRounds(t, s, "round_eng_open", "round_chula_open", "round_external_open")
 			startSignup(t, s, tt.email)
 			resp := s.Do(t, http.MethodGet, "/api/v1/signup/prefill", nil)
 			if resp.StatusCode != http.StatusOK {
@@ -308,10 +323,11 @@ func TestSignup_BadInviterCode(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			s := apptest.NewServer(t)
-			if tt.roundOpen {
-				openRounds(t, s, "round_eng_open")
-			}
+			openRounds(t, s, "round_eng_open")
 			startSignup(t, s, engEmail)
+			if !tt.roundOpen {
+				closeRounds(t, s, "round_eng_open")
+			}
 
 			form := engForm()
 			form["inviterCode"] = tt.code
@@ -485,6 +501,15 @@ func openRounds(t *testing.T, s *apptest.Server, columns ...string) {
 	for _, c := range columns {
 		if _, err := s.Pool.Exec(context.Background(), "UPDATE site_settings SET "+c+" = true WHERE id = 1"); err != nil {
 			t.Fatalf("open %s: %v", c, err)
+		}
+	}
+}
+
+func closeRounds(t *testing.T, s *apptest.Server, columns ...string) {
+	t.Helper()
+	for _, c := range columns {
+		if _, err := s.Pool.Exec(context.Background(), "UPDATE site_settings SET "+c+" = false WHERE id = 1"); err != nil {
+			t.Fatalf("close %s: %v", c, err)
 		}
 	}
 }

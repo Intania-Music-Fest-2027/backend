@@ -14,19 +14,7 @@ const (
 	typeChulaStaff   = "chula_staff"
 	typeChulaAlumni  = "chula_alumni"
 	typeOther        = "other"
-
-	registrationClosedDetail = "Registration is not open for your account yet."
-
-	roundEng      = "eng"
-	roundChula    = "chula"
-	roundExternal = "external"
 )
-
-type OpenRounds struct {
-	Eng      bool
-	Chula    bool
-	External bool
-}
 
 type Form struct {
 	UserType      string
@@ -39,7 +27,7 @@ type Decision struct {
 	Round    string
 }
 
-func Decide(id auth.Identity, open OpenRounds, f Form) (Decision, error) {
+func Decide(id auth.Identity, open auth.OpenRounds, f Form) (Decision, error) {
 	userType, err := userTypeOf(id, f)
 	if err != nil {
 		return Decision{}, err
@@ -55,9 +43,9 @@ func Decide(id auth.Identity, open OpenRounds, f Form) (Decision, error) {
 		return Decision{}, invalid("Only Engineering students have an Engineering group.")
 	}
 
-	round, ok := roundFor(userType, currentRound(open))
+	round, ok := auth.SignUpRound(id, open)
 	if !ok {
-		return Decision{}, apierr.New(apierr.CodeRegistrationClosed, registrationClosedDetail)
+		return Decision{}, apierr.New(apierr.CodeRegistrationClosed, auth.RegistrationClosedDetail)
 	}
 	return Decision{UserType: userType, Round: round}, nil
 }
@@ -89,38 +77,6 @@ func userTypeOf(id auth.Identity, f Form) (string, error) {
 		return "", invalid("Choose chula_staff, chula_alumni or other as userType.")
 	}
 	return f.UserType, nil
-}
-
-func currentRound(open OpenRounds) string {
-	switch {
-	case open.Chula && open.External:
-		return roundExternal
-	case open.Chula:
-		return roundChula
-	case open.Eng:
-		return roundEng
-	default:
-		return ""
-	}
-}
-
-func roundFor(userType, current string) (string, bool) {
-	switch userType {
-	case typeEngStudent:
-		if current == roundExternal {
-			return roundChula, true
-		}
-		return current, current != ""
-	case typeChulaStudent:
-		if current == roundChula || current == roundExternal {
-			return roundChula, true
-		}
-	default:
-		if current == roundExternal {
-			return roundExternal, true
-		}
-	}
-	return "", false
 }
 
 func invalid(detail string) error {
