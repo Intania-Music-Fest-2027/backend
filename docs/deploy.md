@@ -37,7 +37,7 @@ Do these steps in this order. GitHub only lets you run a manual workflow after t
 
 | File | Trigger | What it does |
 |---|---|---|
-| `pr-checks.yml` | pull request to `development` or `main`, and called by the deploy workflows | `go vet`, `goose validate`, `go test` |
+| `pr-checks.yml` | pull request to `development` or `main`, and called by the deploy workflows | `go vet`, `go test` (the tests apply every migration) |
 | `deploy-staging.yml` | push to `development`, or manual | Run checks, then call `deploy.yml` for `staging` |
 | `deploy-production.yml` | push to `main`, or manual | Run checks, then call `deploy.yml` for `production` (needs approval) |
 | `deploy.yml` | called by the two files above | Build, push the image, deploy a candidate, check `/readyz`, move traffic |

@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   check:
-    name: Vet, migrations, tests
+    name: Vet and tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -43,14 +43,6 @@ jobs:
 
       - name: go vet
         run: go vet ./...
-
-      - name: Validate migrations
-        run: |
-          if ! ls db/migrations/*.sql >/dev/null 2>&1; then
-            echo "No migrations yet, skipping."
-            exit 0
-          fi
-          go run github.com/pressly/goose/v3/cmd/goose@v3.30.2 -env=none -dir db/migrations validate
 
       - name: go test
         run: go test ./...
