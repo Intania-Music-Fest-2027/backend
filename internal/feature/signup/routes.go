@@ -85,7 +85,7 @@ func Register(v1 huma.API, svc *Service, authSvc *auth.Service) {
 		DefaultStatus: http.StatusCreated,
 	}, slices.Concat(
 		[]apierr.Doc{
-			apierr.NewDoc(apierr.CodeRegistrationClosed, registrationClosedDetail),
+			apierr.NewDoc(apierr.CodeRegistrationClosed, auth.RegistrationClosedDetail),
 			apierr.NewDoc(apierr.CodeAlreadySignedUp, alreadySignedUpDetail),
 			apierr.NewDoc(apierr.CodeInviteNotFound, invite.NotFoundDetail),
 		},

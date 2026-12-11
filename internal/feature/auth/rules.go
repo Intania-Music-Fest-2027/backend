@@ -23,6 +23,18 @@ const (
 	KindExternal Kind = "external"
 )
 
+const (
+	RoundEng      = "eng"
+	RoundChula    = "chula"
+	RoundExternal = "external"
+)
+
+type OpenRounds struct {
+	Eng      bool
+	Chula    bool
+	External bool
+}
+
 type Identity struct {
 	Email     string
 	Kind      Kind
@@ -46,6 +58,26 @@ func Classify(email string, now time.Time) (Identity, error) {
 	default:
 		return Identity{Email: email, Kind: KindExternal}, nil
 	}
+}
+
+func SignUpRound(id Identity, open OpenRounds) (string, bool) {
+	current := currentRound(open)
+	switch {
+	case id.IsEng():
+		if current == RoundExternal {
+			return RoundChula, true
+		}
+		return current, current != ""
+	case id.Kind == KindStudent:
+		if current == RoundChula || current == RoundExternal {
+			return RoundChula, true
+		}
+	default:
+		if current == RoundExternal {
+			return RoundExternal, true
+		}
+	}
+	return "", false
 }
 
 func HostedDomainMatches(id Identity, hostedDomain string) bool {
@@ -84,4 +116,17 @@ func academicYear(now time.Time) int {
 		be--
 	}
 	return be
+}
+
+func currentRound(open OpenRounds) string {
+	switch {
+	case open.Chula && open.External:
+		return RoundExternal
+	case open.Chula:
+		return RoundChula
+	case open.Eng:
+		return RoundEng
+	default:
+		return ""
+	}
 }
