@@ -255,32 +255,6 @@ func verified(email string) auth.Claims {
 	return auth.Claims{Email: email, EmailVerified: true}
 }
 
-func openRounds(t *testing.T, s *apptest.Server, columns ...string) {
-	t.Helper()
-	for _, c := range columns {
-		if _, err := s.Pool.Exec(context.Background(), "UPDATE site_settings SET "+c+" = true WHERE id = 1"); err != nil {
-			t.Fatalf("open %s: %v", c, err)
-		}
-	}
-}
-
-func assertSignupEvents(t *testing.T, s *apptest.Server, want ...string) {
-	t.Helper()
-	rows, err := s.Pool.Query(context.Background(), `
-SELECT account_kind::text || ' ' || outcome::text
-FROM signup_events ORDER BY id`)
-	if err != nil {
-		t.Fatalf("read signup events: %v", err)
-	}
-	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		t.Fatalf("read signup events: %v", err)
-	}
-	if !slices.Equal(got, want) {
-		t.Errorf("signup events %q, want %q", got, want)
-	}
-}
-
 func assertRedirect(t *testing.T, resp *apptest.Response, want string) {
 	t.Helper()
 	if resp.StatusCode != http.StatusFound {
@@ -305,4 +279,30 @@ func resetCookies(t *testing.T, s *apptest.Server) {
 		t.Fatal(err)
 	}
 	s.Client.Jar = jar
+}
+
+func openRounds(t *testing.T, s *apptest.Server, columns ...string) {
+	t.Helper()
+	for _, c := range columns {
+		if _, err := s.Pool.Exec(context.Background(), "UPDATE site_settings SET "+c+" = true WHERE id = 1"); err != nil {
+			t.Fatalf("open %s: %v", c, err)
+		}
+	}
+}
+
+func assertSignupEvents(t *testing.T, s *apptest.Server, want ...string) {
+	t.Helper()
+	rows, err := s.Pool.Query(context.Background(), `
+SELECT account_kind::text || ' ' || outcome::text
+FROM signup_events ORDER BY id`)
+	if err != nil {
+		t.Fatalf("read signup events: %v", err)
+	}
+	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatalf("read signup events: %v", err)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("signup events %q, want %q", got, want)
+	}
 }
