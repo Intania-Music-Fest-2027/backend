@@ -57,8 +57,9 @@ func Register(v1 huma.API, svc *Service, frontendURL string) {
 		Path:        "/auth/callback/google",
 		Summary:     "Finish Google sign-in",
 		Description: "Google redirects here. A known user gets a session cookie and is sent to the home page. " +
-			"A new user gets a sign-up cookie (30 minutes) and is sent to " + frontendSignupPath + ". " +
-			"On failure the browser is sent to " + frontendLoginPath + "?error=CODE, where CODE is LOGIN_FAILED or STUDENT_ID_INVALID.",
+			"A new user whose round is open gets a sign-up cookie (30 minutes) and is sent to " + frontendSignupPath + ". " +
+			"On failure the browser is sent to " + frontendLoginPath + "?error=CODE, where CODE is LOGIN_FAILED, STUDENT_ID_INVALID, " +
+			"or REGISTRATION_CLOSED (a new user whose round is not open yet).",
 		Tags:          []string{"auth"},
 		DefaultStatus: http.StatusFound,
 	}), func(ctx context.Context, in *callbackInput) (*redirectOutput, error) {
