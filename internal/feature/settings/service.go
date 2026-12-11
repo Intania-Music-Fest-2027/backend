@@ -139,7 +139,8 @@ func (s *Service) UpdateToggles(ctx context.Context, adminID uuid.UUID, t Toggle
 	}
 	s.Invalidate()
 
-	attrs := append([]any{"admin_id", adminID}, changes(old, row)...)
+	changed := changes(old, row)
+	attrs := append([]any{"admin_id", adminID, "changed", len(changed)}, changed...)
 	slog.InfoContext(ctx, "settings_updated", attrs...)
 	return row, nil
 }

@@ -112,7 +112,7 @@ func TestAdminSettings_PatchInvalidBody(t *testing.T) {
 
 func TestAdminSettings_PatchUpdatesOnlySentFields(t *testing.T) {
 	t.Parallel()
-	s := apptest.NewServer(t)
+	s := apptest.NewServer(t, apptest.WithNow(time.Now()))
 	signIn(t, s, "admin")
 	setDB(t, s.Pool, "reward_page_open = true, scan_open = true")
 	if got := publicToggles(t, s); got != (toggles{RewardPageOpen: true}) {
@@ -182,7 +182,7 @@ func TestAdminSettings_GetFullRow(t *testing.T) {
 
 func TestAdminSettings_GetSkipsCache(t *testing.T) {
 	t.Parallel()
-	s := apptest.NewServer(t)
+	s := apptest.NewServer(t, apptest.WithNow(time.Now()))
 	signIn(t, s, "admin")
 	if got := publicToggles(t, s); got != (toggles{}) {
 		t.Fatalf("public before change %+v", got)
@@ -202,7 +202,7 @@ func TestAdminSettings_GetSkipsCache(t *testing.T) {
 
 func TestAdminSettings_PatchAppliesToSignUpRightAway(t *testing.T) {
 	t.Parallel()
-	s := apptest.NewServer(t)
+	s := apptest.NewServer(t, apptest.WithNow(time.Now()))
 	signIn(t, s, "admin")
 	patch(t, s, map[string]any{"roundExternalOpen": true})
 
