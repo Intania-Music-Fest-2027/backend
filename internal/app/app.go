@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Intania-Music-Fest-2027/backend/internal/feature/activities"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/auth"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/dashboard"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/invite"
@@ -86,6 +87,7 @@ func registerRoutes(cfg config.Config, api huma.API, deps Deps, authSvc *auth.Se
 
 	me.Register(user, me.NewService(deps.Pool))
 	rank.Register(user, rank.NewService(deps.Pool, settingsSvc))
+	activities.Register(user, activities.NewService(deps.Pool, activities.RejectAllQR{}))
 
 	signup.Register(pending, signup.NewService(deps.Pool, settingsSvc, inviteSvc), authSvc)
 

@@ -27,10 +27,14 @@ import (
 const genericDetail = "The server could not complete the request. Try again later."
 
 var allCodes = []apierr.Code{
+	apierr.CodeActivityInactive,
+	apierr.CodeActivityNotFound,
 	apierr.CodeAlreadyInvited,
+	apierr.CodeAlreadyScanned,
 	apierr.CodeAlreadySignedUp,
 	apierr.CodeBadRequest,
 	apierr.CodeConflict,
+	apierr.CodeFeatureClosed,
 	apierr.CodeForbidden,
 	apierr.CodeInternalError,
 	apierr.CodeInviteNotFound,
@@ -40,13 +44,16 @@ var allCodes = []apierr.Code{
 	apierr.CodeNotReady,
 	apierr.CodeNotRegistered,
 	apierr.CodePayloadTooLarge,
+	apierr.CodeQRExpired,
+	apierr.CodeQRInvalid,
 	apierr.CodeRankClosed,
-	apierr.CodeRegistrationClosed,
 	apierr.CodeRateLimited,
+	apierr.CodeRegistrationClosed,
 	apierr.CodeSelfInvite,
 	apierr.CodeStudentIDInvalid,
 	apierr.CodeUnauthorized,
 	apierr.CodeUnavailable,
+	apierr.CodeUserNotFound,
 	apierr.CodeValidationFailed,
 }
 
