@@ -43,6 +43,14 @@ func NormalizeCode(raw string) (string, bool) {
 	return code, true
 }
 
+func ParseCode(raw string) (string, error) {
+	code, ok := NormalizeCode(raw)
+	if !ok {
+		return "", apierr.New(apierr.CodeValidationFailed, "The invite code must be 6 letters or digits.")
+	}
+	return code, nil
+}
+
 func ValidateAdminCode(raw string) (string, error) {
 	code := strings.ToUpper(strings.TrimSpace(raw))
 	if !adminCodePattern.MatchString(code) {

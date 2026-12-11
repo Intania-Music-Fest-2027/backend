@@ -2,39 +2,43 @@ package signup
 
 import (
 	"context"
-	"crypto/rand"
 	"fmt"
 	"log/slog"
-	"math/big"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Intania-Music-Fest-2027/backend/internal/db"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/auth"
+	"github.com/Intania-Music-Fest-2027/backend/internal/feature/invite"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/settings"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/apierr"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/pgx"
 )
+
+const inviteCodeAttempts = 3
 
 const alreadySignedUpDetail = "This account has already signed up."
 
 type Service struct {
 	pool     *pgxpool.Pool
 	settings *settings.Service
+	invite   *invite.Service
 }
 
-func NewService(pool *pgxpool.Pool, settingsSvc *settings.Service) *Service {
-	return &Service{pool: pool, settings: settingsSvc}
+func NewService(pool *pgxpool.Pool, settingsSvc *settings.Service, inviteSvc *invite.Service) *Service {
+	return &Service{pool: pool, settings: settingsSvc, invite: inviteSvc}
 }
 
 type Input struct {
 	Form
-	FirstName string
-	LastName  string
-	Nickname  *string
-	Phone     string
-	Gender    string
+	FirstName   string
+	LastName    string
+	Nickname    *string
+	Phone       string
+	Gender      string
+	InviterCode string
 }
 
 type Prefill struct {
@@ -63,6 +67,14 @@ func (s *Service) Prefill(email string) (Prefill, error) {
 }
 
 func (s *Service) SignUp(ctx context.Context, email string, in Input) (db.User, error) {
+	var inviterCode string
+	if strings.TrimSpace(in.InviterCode) != "" {
+		code, err := invite.ParseCode(in.InviterCode)
+		if err != nil {
+			return db.User{}, err
+		}
+		inviterCode = code
+	}
 	id, err := auth.Classify(email, time.Now())
 	if err != nil {
 		return db.User{}, err
@@ -75,11 +87,6 @@ func (s *Service) SignUp(ctx context.Context, email string, in Input) (db.User, 
 	if err != nil {
 		return db.User{}, err
 	}
-	code, err := placeholderInviteCode()
-	if err != nil {
-		return db.User{}, err
-	}
-
 	params := db.CreateUserParams{
 		Email:         id.Email,
 		UserType:      db.UserType(dec.UserType),
@@ -90,7 +97,6 @@ func (s *Service) SignUp(ctx context.Context, email string, in Input) (db.User, 
 		Phone:         in.Phone,
 		Gender:        in.Gender,
 		EngGroup:      in.EngGroup,
-		InviteCode:    code,
 		Round:         db.RegistrationRound(dec.Round),
 	}
 	if id.Kind == auth.KindStudent {
@@ -101,27 +107,56 @@ func (s *Service) SignUp(ctx context.Context, email string, in Input) (db.User, 
 		params.Nickname = nil
 	}
 
-	u, err := db.New(s.pool).CreateUser(ctx, params)
-	if c, ok := pgx.UniqueViolation(err); ok && (c == "users_email_key" || c == "users_student_id_key") {
-		return db.User{}, apierr.New(apierr.CodeAlreadySignedUp, alreadySignedUpDetail)
-	}
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return db.User{}, fmt.Errorf("create user: %w", err)
+		return db.User{}, fmt.Errorf("begin sign-up: %w", err)
 	}
-	slog.InfoContext(ctx, "signup", "user_id", u.ID, "user_type", u.UserType, "round", u.Round)
-	return u, nil
-}
+	defer tx.Rollback(ctx)
+	q := db.New(tx)
 
-// TODO: replace with invite.NewInviteCode, and apply the invite code from the form in the same transaction, once feature/invite-code is merged.
-func placeholderInviteCode() (string, error) {
-	const alphabet = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
-	code := make([]byte, 6)
-	for i := range code {
-		n, err := rand.Int(rand.Reader, big.NewInt(int64(len(alphabet))))
+	var u db.User
+	for attempt := 1; ; attempt++ {
+		params.InviteCode, err = s.invite.NewInviteCode(ctx, q)
 		if err != nil {
-			return "", fmt.Errorf("read random number: %w", err)
+			return db.User{}, err
 		}
-		code[i] = alphabet[n.Int64()]
+		sp, err := tx.Begin(ctx)
+		if err != nil {
+			return db.User{}, fmt.Errorf("begin create user: %w", err)
+		}
+		u, err = db.New(sp).CreateUser(ctx, params)
+		c, unique := pgx.UniqueViolation(err)
+		if unique && c == "users_invite_code_key" && attempt < inviteCodeAttempts {
+			if err := sp.Rollback(ctx); err != nil {
+				return db.User{}, fmt.Errorf("roll back create user: %w", err)
+			}
+			continue
+		}
+		if unique && (c == "users_email_key" || c == "users_student_id_key") {
+			return db.User{}, apierr.New(apierr.CodeAlreadySignedUp, alreadySignedUpDetail)
+		}
+		if err != nil {
+			return db.User{}, fmt.Errorf("create user: %w", err)
+		}
+		if err := sp.Commit(ctx); err != nil {
+			return db.User{}, fmt.Errorf("release create user: %w", err)
+		}
+		break
 	}
-	return string(code), nil
+
+	attrs := []any{"user_id", u.ID, "user_type", u.UserType, "round", u.Round}
+	if inviterCode != "" {
+		res, err := s.invite.Apply(ctx, q, u.ID, inviterCode)
+		if err != nil {
+			return db.User{}, err
+		}
+		u.InvitedBy = &res.InviterID
+		attrs = append(attrs, "inviter_id", res.InviterID)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return db.User{}, fmt.Errorf("commit sign-up: %w", err)
+	}
+	slog.InfoContext(ctx, "signup", attrs...)
+	return u, nil
 }

@@ -35,6 +35,34 @@ func TestNormalizeCode(t *testing.T) {
 	}
 }
 
+func TestParseCode(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		raw  string
+		want string
+		ok   bool
+	}{
+		{" ab12cd ", "AB12CD", true},
+		{"ZZ9YY8", "ZZ9YY8", true},
+		{"AB", "", false},
+		{"", "", false},
+		{"AB-2CD", "", false},
+	}
+	for _, c := range cases {
+		got, err := ParseCode(c.raw)
+		if c.ok {
+			if err != nil || got != c.want {
+				t.Errorf("ParseCode(%q) = %q, %v; want %q", c.raw, got, err, c.want)
+			}
+			continue
+		}
+		var p *apierr.Problem
+		if !errors.As(err, &p) || p.Code != apierr.CodeValidationFailed || got != "" {
+			t.Errorf("ParseCode(%q) = %q, %v; want VALIDATION_FAILED", c.raw, got, err)
+		}
+	}
+}
+
 func TestInvitePoints(t *testing.T) {
 	t.Parallel()
 	rates := Rates{EngInviter: 5, EngInvitee: 3, OtherInviter: 2, OtherInvitee: 1}

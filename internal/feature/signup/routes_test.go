@@ -3,9 +3,13 @@ package signup_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/google/uuid"
 
 	"github.com/Intania-Music-Fest-2027/backend/internal/apptest"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/auth"
@@ -221,6 +225,232 @@ func TestSignup_GmailPickingChulaStaff(t *testing.T) {
 	if resp.StatusCode != http.StatusCreated || decode(t, resp).UserType != "chula_staff" {
 		t.Errorf("status %d, body %s", resp.StatusCode, resp.Body)
 	}
+}
+
+func TestSignup_WithInviterCode(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		seed       func(*testing.T, *apptest.Server) (uuid.UUID, string)
+		wantPoints int32
+	}{
+		{"other inviter", seedInviter, 1},
+		{"eng student inviter", seedEngInviter, 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := apptest.NewServer(t)
+			openRounds(t, s, "round_eng_open")
+			inviterID, inviterCode := tt.seed(t, s)
+			startSignup(t, s, engEmail)
+
+			form := engForm()
+			form["inviterCode"] = "  " + strings.ToLower(inviterCode) + " "
+			resp := s.Do(t, http.MethodPost, "/api/v1/signup", form)
+			if resp.StatusCode != http.StatusCreated {
+				t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
+			}
+
+			userID, invitedBy := readUser(t, s, engEmail)
+			if invitedBy == nil || *invitedBy != inviterID {
+				t.Errorf("invited_by %v, want %v", invitedBy, inviterID)
+			}
+			want := []point{
+				{userID: userID, amount: tt.wantPoints, source: "invitee", refID: inviterID},
+				{userID: inviterID, amount: tt.wantPoints, source: "inviter", refID: userID},
+			}
+			if got := readPoints(t, s); !slices.Equal(got, want) {
+				t.Errorf("points %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
+func TestSignup_WithoutInviterCode(t *testing.T) {
+	t.Parallel()
+	for _, code := range []string{"", "   "} {
+		t.Run(fmt.Sprintf("%q", code), func(t *testing.T) {
+			t.Parallel()
+			s := apptest.NewServer(t)
+			openRounds(t, s, "round_eng_open")
+			startSignup(t, s, engEmail)
+			form := engForm()
+			form["inviterCode"] = code
+			resp := s.Do(t, http.MethodPost, "/api/v1/signup", form)
+			if resp.StatusCode != http.StatusCreated {
+				t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
+			}
+			if _, invitedBy := readUser(t, s, engEmail); invitedBy != nil {
+				t.Errorf("invited_by %v, want NULL", invitedBy)
+			}
+			if got := readPoints(t, s); len(got) != 0 {
+				t.Errorf("points %+v, want none", got)
+			}
+		})
+	}
+}
+
+func TestSignup_BadInviterCode(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		code       string
+		roundOpen  bool
+		wantStatus int
+		wantCode   string
+	}{
+		{"unknown", "ZZZZZZ", true, http.StatusNotFound, "INVITE_NOT_FOUND"},
+		{"malformed", "AB", true, http.StatusUnprocessableEntity, "VALIDATION_FAILED"},
+		{"malformed while registration is closed", "AB", false, http.StatusUnprocessableEntity, "VALIDATION_FAILED"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := apptest.NewServer(t)
+			if tt.roundOpen {
+				openRounds(t, s, "round_eng_open")
+			}
+			startSignup(t, s, engEmail)
+
+			form := engForm()
+			form["inviterCode"] = tt.code
+			resp := s.Do(t, http.MethodPost, "/api/v1/signup", form)
+			if resp.StatusCode != tt.wantStatus || resp.Code(t) != tt.wantCode {
+				t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
+			}
+			var users int
+			if err := s.Pool.QueryRow(context.Background(), "SELECT count(*) FROM users").Scan(&users); err != nil {
+				t.Fatalf("count users: %v", err)
+			}
+			if users != 0 {
+				t.Errorf("%d users after a failed sign-up, want 0", users)
+			}
+			if c := resp.Cookie("imf_session"); c != nil {
+				t.Errorf("session cookie %+v, want none", c)
+			}
+
+			if !tt.roundOpen {
+				return
+			}
+			if retry := s.Do(t, http.MethodPost, "/api/v1/signup", engForm()); retry.StatusCode != http.StatusCreated {
+				t.Errorf("retry without a code: status %d, body %s", retry.StatusCode, retry.Body)
+			}
+		})
+	}
+}
+
+func TestSignup_InviteCodeClash(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		clashes    int
+		wantStatus int
+		wantUsers  int
+	}{
+		{"retried with a new code", 1, http.StatusCreated, 1},
+		{"gives up after 3 tries", 3, http.StatusInternalServerError, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := apptest.NewServer(t)
+			openRounds(t, s, "round_eng_open")
+			forceInviteCodeClashes(t, s, tt.clashes)
+			startSignup(t, s, engEmail)
+
+			resp := s.Do(t, http.MethodPost, "/api/v1/signup", engForm())
+			if resp.StatusCode != tt.wantStatus {
+				t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
+			}
+			var users int
+			if err := s.Pool.QueryRow(context.Background(), "SELECT count(*) FROM users").Scan(&users); err != nil {
+				t.Fatalf("count users: %v", err)
+			}
+			if users != tt.wantUsers {
+				t.Errorf("%d users, want %d", users, tt.wantUsers)
+			}
+		})
+	}
+}
+
+func forceInviteCodeClashes(t *testing.T, s *apptest.Server, n int) {
+	t.Helper()
+	_, err := s.Pool.Exec(context.Background(), fmt.Sprintf(`
+CREATE SEQUENCE test_invite_code_clashes;
+CREATE FUNCTION test_invite_code_clash() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+	IF nextval('test_invite_code_clashes') <= %d THEN
+		RAISE unique_violation USING CONSTRAINT = 'users_invite_code_key', MESSAGE = 'forced invite code clash';
+	END IF;
+	RETURN NEW;
+END $$;
+CREATE TRIGGER test_invite_code_clash BEFORE INSERT ON users FOR EACH ROW EXECUTE FUNCTION test_invite_code_clash();`, n))
+	if err != nil {
+		t.Fatalf("force invite code clashes: %v", err)
+	}
+}
+
+type point struct {
+	userID uuid.UUID
+	amount int32
+	source string
+	refID  uuid.UUID
+}
+
+func readPoints(t *testing.T, s *apptest.Server) []point {
+	t.Helper()
+	rows, err := s.Pool.Query(context.Background(), "SELECT user_id, amount, source::text, ref_id FROM point_transactions ORDER BY source::text")
+	if err != nil {
+		t.Fatalf("read points: %v", err)
+	}
+	defer rows.Close()
+	var got []point
+	for rows.Next() {
+		var p point
+		if err := rows.Scan(&p.userID, &p.amount, &p.source, &p.refID); err != nil {
+			t.Fatalf("scan point: %v", err)
+		}
+		got = append(got, p)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("read points: %v", err)
+	}
+	return got
+}
+
+func readUser(t *testing.T, s *apptest.Server, email string) (uuid.UUID, *uuid.UUID) {
+	t.Helper()
+	var id uuid.UUID
+	var invitedBy *uuid.UUID
+	if err := s.Pool.QueryRow(context.Background(), "SELECT id, invited_by FROM users WHERE email = $1", email).Scan(&id, &invitedBy); err != nil {
+		t.Fatalf("read user: %v", err)
+	}
+	return id, invitedBy
+}
+
+func seedInviter(t *testing.T, s *apptest.Server) (uuid.UUID, string) {
+	t.Helper()
+	id := s.SeedUser(t, "inviter@gmail.com")
+	var code string
+	if err := s.Pool.QueryRow(context.Background(), "SELECT invite_code FROM users WHERE id = $1", id).Scan(&code); err != nil {
+		t.Fatalf("read inviter code: %v", err)
+	}
+	return id, code
+}
+
+func seedEngInviter(t *testing.T, s *apptest.Server) (uuid.UUID, string) {
+	t.Helper()
+	const code = "ENG234"
+	var id uuid.UUID
+	err := s.Pool.QueryRow(context.Background(), `
+INSERT INTO users (email, user_type, student_id, year, faculty, eng_group, first_name, last_name, phone, gender, invite_code, round)
+VALUES ('6930099921@student.chula.ac.th', 'eng_student', '6930099921', 1, '21', 'A', 'Test', 'User', '0812345678', 'unspecified', $1, 'eng')
+RETURNING id`, code).Scan(&id)
+	if err != nil {
+		t.Fatalf("seed eng inviter: %v", err)
+	}
+	return id, code
 }
 
 func ptr(s string) *string { return &s }

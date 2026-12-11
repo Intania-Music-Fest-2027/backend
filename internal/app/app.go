@@ -78,6 +78,7 @@ func registerRoutes(cfg config.Config, api huma.API, deps Deps, authSvc *auth.Se
 	admin := authSvc.Group(api, auth.LevelAdmin, "/api/v1/admin")
 
 	settingsSvc := settings.NewService(deps.Pool)
+	inviteSvc := invite.NewService(deps.Pool, cfg.FrontendURL)
 
 	registerHealth(root, deps.Pool)
 
@@ -86,9 +87,9 @@ func registerRoutes(cfg config.Config, api huma.API, deps Deps, authSvc *auth.Se
 	me.Register(user, me.NewService(deps.Pool))
 	rank.Register(user, rank.NewService(deps.Pool, settingsSvc))
 
-	signup.Register(pending, signup.NewService(deps.Pool, settingsSvc), authSvc)
+	signup.Register(pending, signup.NewService(deps.Pool, settingsSvc, inviteSvc), authSvc)
 
-	invite.Register(public, invite.NewService(deps.Pool, cfg.FrontendURL))
+	invite.Register(public, inviteSvc)
 
 	dashboard.Register(admin, dashboard.NewService(deps.Pool))
 }
