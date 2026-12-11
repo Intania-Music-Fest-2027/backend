@@ -409,3 +409,9 @@ A single row (`CHECK (id = 1)`) holding every admin switch and number. The migra
 | `scan_open` | false | Staff can scan at activities |
 | `registration_target` | 12000 | Sign-up target. Returned as `target` by `GET /api/v1/admin/dashboard` |
 | `updated_at` | now() | Last change |
+
+**Feature toggles** (`internal/feature/settings`). Every module reads the row through `settings.Service.Get`, which keeps one in-memory copy per server for 5 seconds (`sync.RWMutex`). A missing row is a 500 and logs `site_settings_row_missing` at Error; it is never created by the app. `Require(ctx, flag)` returns `403 FEATURE_CLOSED` when the flag is off (for modules that have no closed code of their own yet, for example rewards). Invite and activities read the row inside their own transaction instead, so they see the value at that moment.
+- `GET /api/v1/settings` (public) returns only `roundEngOpen`, `roundChulaOpen`, `roundExternalOpen`, `groupRankPageOpen` and `rewardPageOpen`, with `Cache-Control: public, max-age=5`.
+- `GET /api/v1/admin/settings` (admin) returns every column in camelCase plus `updatedAt`.
+- `PATCH /api/v1/admin/settings` (admin) changes only those 5 booleans, and only the ones sent. An unknown field, a non-boolean, `null` or `{}` is `422 VALIDATION_FAILED` and changes nothing. It locks the row, updates it, clears this server's cache, and logs `settings_updated` with `admin_id` and the old and new value of each field that changed. It returns the 5 booleans plus `updatedAt`. Other servers may serve the old values for up to 5 seconds.
+- Sign-up keeps its own round rule and code (`403 REGISTRATION_CLOSED`, see sign-up above), and Group Rank keeps `403 RANK_CLOSED`. Both read through `Get`.
