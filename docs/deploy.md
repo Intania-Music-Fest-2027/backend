@@ -23,6 +23,16 @@ A deploy runs the tests, builds the image, starts the new version with no traffi
 
 To roll back a bad deploy, open the Cloud Run console, go to the service, and send 100% of traffic to the previous revision. Then fix the code with a new pull request.
 
+## First deploy
+
+Do these steps in this order. GitHub only lets you run a manual workflow after the file exists on the default branch `main`.
+
+1. Merge the pull request into `development`. Staging deploys. Its database is still empty, so this is expected.
+2. Open and merge a pull request from `development` to `main`. **Deploy production** starts and waits for approval. Do not approve it yet.
+3. Run **Migrate** with target `staging` on branch `development`.
+4. Run **Migrate** with target `production` on branch `main`, and approve it.
+5. Approve the waiting **Deploy production** run.
+
 ## Workflows
 
 | File | Trigger | What it does |
@@ -33,7 +43,7 @@ To roll back a bad deploy, open the Cloud Run console, go to the service, and se
 | `deploy.yml` | called by the two files above | Build, push the image, deploy a candidate, check `/readyz`, move traffic |
 | `migrate.yml` | manual, choose `staging` or `production` | Backup, then `goose up` |
 
-Each deploy workflow has its own concurrency group. A running deploy is never cancelled. A new one waits.
+Each deploy workflow has its own concurrency group. A running deploy is never cancelled. New runs wait. GitHub keeps only the newest waiting run in a group and cancels the older waiting ones. Migrate uses one group for both targets, because the Cloud SQL instance is shared.
 
 `deploy.yml` fails if the Cloud Run service does not exist. Create services in the console. The workflow never creates them.
 
@@ -41,12 +51,13 @@ Each deploy workflow has its own concurrency group. A running deploy is never ca
 
 ## Images
 
-The image is `<region>-docker.pkg.dev/<project>/<repository>/imf-backend`. Each deploy pushes two tags:
-
-- the commit sha
-- `staging-latest` or `prod-latest`
+The image is `<region>-docker.pkg.dev/<project>/<repository>/imf-backend`. A deploy pushes the image with the commit sha as tag. After traffic moves to the new version, the deploy adds the tag `staging-latest` or `prod-latest` to that same image. So the latest tag always points at the image that is live.
 
 The Artifact Registry cleanup policy keeps tags that start with `staging-latest` and `prod-latest`. Do not rename these tags.
+
+## Candidate URL
+
+The deploy starts the new version with the Cloud Run tag `candidate` and no traffic. The tag has its own URL, for example `https://candidate---<service host>`. The workflow checks `/readyz` on that URL. You can open it too, to test a version before it gets traffic. The workflow reads the URL from the service traffic list, and the new revision name from the same list. It moves traffic to that revision name.
 
 ## GitHub environment settings
 
@@ -83,8 +94,12 @@ One project, one region (`asia-southeast1`). All of this is created by hand in t
 - **Workload Identity Federation:** pool `github`, provider `github-actions`, restricted to this repository. `github-deployer` is the account the workflows act as.
 - **Cloud Run:** two services, `imf-backend-staging` and `imf-backend-prod`. All runtime config is set by hand in the console and is the source of truth: environment variables, service account, Cloud SQL connection, min and max instances, memory and public access. There is no Secret Manager.
   - Staging uses `APP_ENV=dev`. Production uses `APP_ENV=prod`.
+  - Staging needs a real `SESSION_SECRET` and every other value too. With `APP_ENV=dev` the app does not check them. It falls back to a public dev secret and to localhost, and it starts without any error.
+  - `DATABASE_URL` in Cloud Run uses the Cloud SQL socket: `postgres://USER:PASS@/DB?host=/cloudsql/CONNECTION_NAME`.
+  - `DATABASE_URL` in the GitHub environment (for Migrate) uses the proxy: `postgres://USER:PASS@127.0.0.1:5432/DB?sslmode=disable`. Migrate fails if `DB` is not `imf_staging` (staging) or `imf_prod` (production).
   - Each service also needs `DATABASE_URL`, `SESSION_SECRET` (at least 32 characters, for example `openssl rand -base64 48`), `FRONTEND_URL`, `CORS_ORIGINS` and the `GOOGLE_*` values (see `.env.example`). `FRONTEND_URL` and the Google values are required in prod.
   - The container listens on port 8080, the Cloud Run default. Do not change the port in the console.
+  - After the first deploy, traffic is pinned to a revision. When you edit config in the Cloud Run console, keep "Serve this revision immediately" ticked. If you untick it, the new revision gets no traffic.
   - Changing `SESSION_SECRET` signs everyone out.
 
 ## Shared instance warning

@@ -92,7 +92,6 @@ jobs:
           push: true
           tags: |
             ${{ env.IMAGE }}:${{ github.sha }}
-            ${{ env.IMAGE }}:${{ env.LATEST_TAG }}
           cache-from: type=gha,scope=${{ inputs.environment }}
           cache-to: type=gha,mode=max,scope=${{ inputs.environment }}
 
@@ -106,14 +105,35 @@ jobs:
             --no-traffic \
             --quiet
 
-      - name: Get service and candidate URLs
+      - name: Get service and candidate details
         id: urls
         run: |
-          service_url="$(gcloud run services describe "${CLOUD_RUN_SERVICE}" \
+          set -euo pipefail
+          service_json="$(gcloud run services describe "${CLOUD_RUN_SERVICE}" \
             --project "${GCP_PROJECT_ID}" --region "${GCP_REGION}" \
-            --format='value(status.url)')"
+            --format=json)"
+          service_url="$(jq -r '.status.url // empty' <<<"${service_json}")"
+          if [ -z "${service_url}" ]; then
+            echo "::error::Cloud Run returned no URL for ${CLOUD_RUN_SERVICE}."
+            exit 1
+          fi
+          candidate_url="$(jq -r '[.status.traffic[]? | select(.tag == "candidate")][0].url // empty' <<<"${service_json}")"
+          if [ -z "${candidate_url}" ]; then
+            echo "::warning::No candidate URL in the traffic list. Building it from the service URL."
+            candidate_url="${service_url/https:\/\//https://candidate---}"
+          fi
+          candidate_revision="$(jq -r '[.status.traffic[]? | select(.tag == "candidate")][0].revisionName // empty' <<<"${service_json}")"
+          if [ -z "${candidate_revision}" ]; then
+            candidate_revision="$(jq -r '.status.latestCreatedRevisionName // empty' <<<"${service_json}")"
+          fi
+          if [ -z "${candidate_revision}" ]; then
+            echo "::error::Could not find the candidate revision name."
+            exit 1
+          fi
           echo "service_url=${service_url}" >> "$GITHUB_OUTPUT"
-          echo "candidate_url=${service_url/https:\/\//https://candidate---}" >> "$GITHUB_OUTPUT"
+          echo "candidate_url=${candidate_url}" >> "$GITHUB_OUTPUT"
+          echo "candidate_revision=${candidate_revision}" >> "$GITHUB_OUTPUT"
+          echo "Candidate revision: ${candidate_revision}"
 
       - name: Health check candidate
         env:
@@ -132,10 +152,21 @@ jobs:
           exit 1
 
       - name: Promote candidate
+        env:
+          CANDIDATE_REVISION: ${{ steps.urls.outputs.candidate_revision }}
         run: |
           gcloud run services update-traffic "${CLOUD_RUN_SERVICE}" \
             --project "${GCP_PROJECT_ID}" --region "${GCP_REGION}" \
-            --to-tags candidate=100 --quiet
+            --to-revisions "${CANDIDATE_REVISION}=100" --quiet
+
+      - name: Move the latest tag to the live image
+        run: |
+          source_image="${IMAGE}:${GITHUB_SHA}"
+          latest_image="${IMAGE}:${LATEST_TAG}"
+          if ! gcloud artifacts docker tags add "${source_image}" "${latest_image}" --quiet; then
+            gcloud artifacts docker tags delete "${latest_image}" --quiet
+            gcloud artifacts docker tags add "${source_image}" "${latest_image}" --quiet
+          fi
 
       - name: Print service URL
         env:

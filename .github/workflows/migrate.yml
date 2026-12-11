@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: migrate-${{ inputs.target }}
+  group: migrate
   cancel-in-progress: false
 
 env:
@@ -75,6 +75,20 @@ jobs:
             exit 1
           fi
           echo "::add-mask::${DATABASE_URL}"
+          case "${TARGET}" in
+            staging) expected_db=imf_staging ;;
+            production) expected_db=imf_prod ;;
+            *)
+              echo "::error::Unknown target."
+              exit 1
+              ;;
+          esac
+          without_query="${DATABASE_URL%%\?*}"
+          actual_db="${without_query##*/}"
+          if [ "${actual_db}" != "${expected_db}" ]; then
+            echo "::error::DATABASE_URL in the ${TARGET} environment must use the database ${expected_db}."
+            exit 1
+          fi
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -129,6 +143,11 @@ jobs:
             > "${RUNNER_TEMP}/proxy.log" 2>&1 &
           echo $! > "${RUNNER_TEMP}/proxy.pid"
           for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            if ! kill -0 "$(cat "${RUNNER_TEMP}/proxy.pid")" 2>/dev/null; then
+              echo "::error::Cloud SQL Auth Proxy exited."
+              cat "${RUNNER_TEMP}/proxy.log"
+              exit 1
+            fi
             if pg_isready -h 127.0.0.1 -p 5432 >/dev/null 2>&1; then
               echo "Proxy is ready."
               exit 0
