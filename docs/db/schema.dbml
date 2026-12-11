@@ -43,6 +43,18 @@ Enum attendance_kind {
   event_entry
 }
 
+Enum account_kind {
+  student
+  staff
+  external
+}
+
+Enum signup_outcome {
+  closed
+  to_form
+  signed_up
+}
+
 
 Table users {
   id              uuid               [pk, default: `uuidv7()`]
@@ -175,6 +187,13 @@ Table attendance {
     (user_id, kind) [pk]
     (kind, created_at)
   }
+}
+
+Table signup_events {
+  id           uuid           [pk, default: `uuidv7()`]
+  account_kind account_kind   [not null]
+  outcome      signup_outcome [not null]
+  created_at   timestamptz    [not null, default: `now()`]
 }
 
 Table site_settings {
