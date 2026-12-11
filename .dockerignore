@@ -7,3 +7,4 @@ tmp
 docs
 *.md
 coverage.out
+gha-creds-*.json

@@ -11,9 +11,16 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Intania-Music-Fest-2027/backend/internal/feature/activities"
+	"github.com/Intania-Music-Fest-2027/backend/internal/feature/auth"
+	"github.com/Intania-Music-Fest-2027/backend/internal/feature/dashboard"
+	"github.com/Intania-Music-Fest-2027/backend/internal/feature/invite"
+	"github.com/Intania-Music-Fest-2027/backend/internal/feature/me"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/rank"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/settings"
+	"github.com/Intania-Music-Fest-2027/backend/internal/feature/signup"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/apierr"
+	"github.com/Intania-Music-Fest-2027/backend/internal/infra/clock"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/config"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/httpx"
 )
@@ -21,15 +28,23 @@ import (
 type Deps struct {
 	Pool   *pgxpool.Pool
 	Logger *slog.Logger
+	Clock  clock.Clock
+	OIDC   auth.OIDC
 }
 
 func New(cfg config.Config, deps Deps) http.Handler {
 	apierr.Install()
+	if deps.Clock == nil {
+		deps.Clock = clock.System{}
+	}
 
 	r := chi.NewRouter()
 	r.Use(httpx.Logger(deps.Logger))
 	r.Use(httpx.Recoverer(deps.Logger))
 	r.Use(httpx.CORS(cfg.CORSOrigins))
+	settingsSvc := settings.NewService(deps.Pool)
+	authSvc := auth.NewService(deps.Pool, deps.OIDC, settingsSvc, auth.Config{SessionSecret: cfg.SessionSecret, SecureCookies: cfg.IsProd()})
+	r.Use(authSvc.SessionMiddleware)
 
 	r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
 		apierr.Write(w, apierr.CodeNotFound, "The resource was not found.")
@@ -39,16 +54,16 @@ func New(cfg config.Config, deps Deps) http.Handler {
 	})
 
 	api := humachi.New(r, apiConfig(cfg))
-	registerHealth(api, deps.Pool)
-	v1 := huma.NewGroup(api, "/api/v1")
-	admin := huma.NewGroup(api, "/api/v1/admin")
-	registerRoutes(v1, admin, deps)
+	api.OpenAPI().Components.SecuritySchemes = auth.SecuritySchemes()
+	registerRoutes(cfg, api, deps, authSvc, settingsSvc)
+	auth.CheckAccess(api)
 
 	return r
 }
 
 func apiConfig(cfg config.Config) huma.Config {
 	c := huma.DefaultConfig("Intania Music Fest API", "1.0.0")
+	c.DocsRenderer = huma.DocsRendererScalar
 	if cfg.IsProd() {
 		c.DocsPath = ""
 		c.OpenAPIPath = ""
@@ -57,11 +72,31 @@ func apiConfig(cfg config.Config) huma.Config {
 	return c
 }
 
-func registerRoutes(v1, admin huma.API, deps Deps) {
-	settingsSvc := settings.NewService(deps.Pool)
-	rankSvc := rank.NewService(deps.Pool, settingsSvc)
-	rank.Register(v1, rankSvc)
+func registerRoutes(cfg config.Config, api huma.API, deps Deps, authSvc *auth.Service, settingsSvc *settings.Service) {
+	root := authSvc.Group(api, auth.LevelNone)
+	public := authSvc.Group(api, auth.LevelNone, "/api/v1")
+	user := authSvc.Group(api, auth.LevelUser, "/api/v1")
+	pending := authSvc.Group(api, auth.LevelPending, "/api/v1")
+	admin := authSvc.Group(api, auth.LevelAdmin, "/api/v1/admin")
+
+	inviteSvc := invite.NewService(deps.Pool, cfg.FrontendURL)
+
+	registerHealth(root, deps.Pool)
+
+	auth.Register(public, authSvc, cfg.FrontendURL)
+
+	me.Register(user, me.NewService(deps.Pool))
+	rank.Register(user, rank.NewService(deps.Pool, settingsSvc))
+	activities.Register(user, activities.NewService(deps.Pool, activities.RejectAllQR{}))
+
+	signup.Register(pending, signup.NewService(deps.Pool, settingsSvc, inviteSvc), authSvc)
+
+	invite.Register(public, inviteSvc)
+
+	dashboard.Register(admin, dashboard.NewService(deps.Pool))
 }
+
+const notReadyDetail = "The database is not reachable."
 
 type healthOutput struct {
 	Body struct {
@@ -76,29 +111,28 @@ func okOutput() *healthOutput {
 }
 
 func registerHealth(api huma.API, pool *pgxpool.Pool) {
-	huma.Register(api, huma.Operation{
+	huma.Register(api, apierr.WithErrors(huma.Operation{
 		OperationID: "healthz",
 		Method:      http.MethodGet,
 		Path:        "/healthz",
 		Summary:     "Check that the server is up",
 		Tags:        []string{"health"},
-	}, func(context.Context, *struct{}) (*healthOutput, error) {
+	}), func(context.Context, *struct{}) (*healthOutput, error) {
 		return okOutput(), nil
 	})
 
-	huma.Register(api, huma.Operation{
+	huma.Register(api, apierr.WithErrors(huma.Operation{
 		OperationID: "readyz",
 		Method:      http.MethodGet,
 		Path:        "/readyz",
 		Summary:     "Check that the server can reach the database",
 		Tags:        []string{"health"},
-		Errors:      []int{http.StatusServiceUnavailable},
-	}, func(ctx context.Context, _ *struct{}) (*healthOutput, error) {
+	}, apierr.NewDoc(apierr.CodeNotReady, notReadyDetail)), func(ctx context.Context, _ *struct{}) (*healthOutput, error) {
 		pingCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
 		if err := pool.Ping(pingCtx); err != nil {
 			slog.WarnContext(ctx, "readiness check failed", "error", err)
-			return nil, apierr.New(apierr.CodeNotReady, "The database is not reachable.")
+			return nil, apierr.New(apierr.CodeNotReady, notReadyDetail)
 		}
 		return okOutput(), nil
 	})

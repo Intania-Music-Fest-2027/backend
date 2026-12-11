@@ -1,0 +1,200 @@
+name: Migrate
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Database to migrate"
+        required: true
+        type: choice
+        options:
+          - staging
+          - production
+      confirm:
+        description: "Type MIGRATE_STAGING or MIGRATE_PRODUCTION"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: migrate
+  cancel-in-progress: false
+
+env:
+  PROXY_VERSION: v2.28.2
+
+jobs:
+  guard:
+    name: Check confirmation
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check confirmation
+        env:
+          TARGET: ${{ inputs.target }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          expected="MIGRATE_${TARGET^^}"
+          if [ "${CONFIRM}" != "${expected}" ]; then
+            echo "::error::Confirmation failed. Expected: ${expected}"
+            exit 1
+          fi
+
+  migrate:
+    name: Migrate ${{ inputs.target }}
+    needs: guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ inputs.target }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TARGET: ${{ inputs.target }}
+      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      CLOUD_SQL_INSTANCE_NAME: ${{ vars.CLOUD_SQL_INSTANCE_NAME }}
+      CLOUD_SQL_CONNECTION_NAME: ${{ vars.CLOUD_SQL_CONNECTION_NAME }}
+    steps:
+      - name: Validate configuration
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          GCP_SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+        run: |
+          missing=()
+          for name in GCP_PROJECT_ID CLOUD_SQL_INSTANCE_NAME CLOUD_SQL_CONNECTION_NAME \
+            DATABASE_URL GCP_WORKLOAD_IDENTITY_PROVIDER GCP_SERVICE_ACCOUNT; do
+            if [ -z "${!name}" ]; then
+              missing+=("${name}")
+            fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Missing in the ${TARGET} environment: ${missing[*]}"
+            exit 1
+          fi
+          echo "::add-mask::${DATABASE_URL}"
+          case "${TARGET}" in
+            staging) expected_db=imf_staging ;;
+            production) expected_db=imf_prod ;;
+            *)
+              echo "::error::Unknown target."
+              exit 1
+              ;;
+          esac
+          without_query="${DATABASE_URL%%\?*}"
+          actual_db="${without_query##*/}"
+          if [ "${actual_db}" != "${expected_db}" ]; then
+            echo "::error::DATABASE_URL in the ${TARGET} environment must use the database ${expected_db}."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
+        with:
+          project_id: ${{ env.GCP_PROJECT_ID }}
+
+      - name: Create Cloud SQL backup
+        id: backup
+        run: |
+          description="github-actions-${TARGET}-migration-${GITHUB_SHA}-${GITHUB_RUN_ID}"
+          gcloud sql backups create \
+            --project "${GCP_PROJECT_ID}" \
+            --instance "${CLOUD_SQL_INSTANCE_NAME}" \
+            --description "${description}" \
+            --quiet
+          backup_id="$(gcloud sql backups list \
+            --project "${GCP_PROJECT_ID}" \
+            --instance "${CLOUD_SQL_INSTANCE_NAME}" \
+            --filter "description=${description}" \
+            --sort-by "~windowStartTime" \
+            --limit 1 \
+            --format "value(id)")"
+          if [ -z "${backup_id}" ]; then
+            echo "::error::Backup was requested but its id was not found. Refusing to migrate."
+            exit 1
+          fi
+          echo "backup_id=${backup_id}" >> "$GITHUB_OUTPUT"
+          echo "Cloud SQL backup id: ${backup_id}"
+
+      - name: Start Cloud SQL Auth Proxy
+        run: |
+          if ! command -v pg_isready >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y postgresql-client
+          fi
+          curl -fsSL -o "${RUNNER_TEMP}/cloud-sql-proxy" \
+            "https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/${PROXY_VERSION}/cloud-sql-proxy.linux.amd64"
+          chmod +x "${RUNNER_TEMP}/cloud-sql-proxy"
+          nohup "${RUNNER_TEMP}/cloud-sql-proxy" "${CLOUD_SQL_CONNECTION_NAME}" --port 5432 \
+            > "${RUNNER_TEMP}/proxy.log" 2>&1 &
+          echo $! > "${RUNNER_TEMP}/proxy.pid"
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            if ! kill -0 "$(cat "${RUNNER_TEMP}/proxy.pid")" 2>/dev/null; then
+              echo "::error::Cloud SQL Auth Proxy exited."
+              cat "${RUNNER_TEMP}/proxy.log"
+              exit 1
+            fi
+            if pg_isready -h 127.0.0.1 -p 5432 >/dev/null 2>&1; then
+              echo "Proxy is ready."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Cloud SQL Auth Proxy did not become ready."
+          cat "${RUNNER_TEMP}/proxy.log"
+          exit 1
+
+      - name: Apply migrations
+        id: goose
+        env:
+          GOOSE_DRIVER: postgres
+          GOOSE_DBSTRING: ${{ secrets.DATABASE_URL }}
+          GOOSE_MIGRATION_DIR: db/migrations
+        run: |
+          if ! ls db/migrations/*.sql >/dev/null 2>&1; then
+            echo "No migrations yet, nothing to apply."
+            exit 0
+          fi
+          go run github.com/pressly/goose/v3/cmd/goose@v3.30.2 -env=none up
+
+      - name: Print staging failure instructions
+        if: failure() && steps.goose.outcome == 'failure' && inputs.target == 'staging'
+        env:
+          BACKUP_ID: ${{ steps.backup.outputs.backup_id }}
+        run: |
+          echo "::error::Staging migration failed. Pre-migration backup id: ${BACKUP_ID}"
+          echo "Do not restore this backup. The Cloud SQL instance is shared with production."
+          echo "A restore would roll back the production database too."
+          echo "Fix forward: add a new migration that repairs the staging database, then run Migrate again."
+
+      - name: Print production restore instructions
+        if: failure() && steps.goose.outcome == 'failure' && inputs.target == 'production'
+        env:
+          BACKUP_ID: ${{ steps.backup.outputs.backup_id }}
+        run: |
+          echo "::error::Production migration failed. Pre-migration backup id: ${BACKUP_ID}"
+          echo "WARNING: the Cloud SQL instance is shared. A restore rolls back BOTH databases, production and staging."
+          echo "Any data written since the backup is lost in both. Prefer a fix-forward migration when you can."
+          echo "To restore the whole instance from the backup:"
+          echo "gcloud sql backups restore ${BACKUP_ID} --project ${GCP_PROJECT_ID} --restore-instance ${CLOUD_SQL_INSTANCE_NAME} --backup-instance ${CLOUD_SQL_INSTANCE_NAME}"
+
+      - name: Stop Cloud SQL Auth Proxy
+        if: always()
+        run: |
+          if [ -f "${RUNNER_TEMP}/proxy.pid" ]; then
+            kill "$(cat "${RUNNER_TEMP}/proxy.pid")" || true
+          fi

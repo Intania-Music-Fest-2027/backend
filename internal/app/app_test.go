@@ -20,38 +20,6 @@ import (
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/pgx"
 )
 
-func get(t *testing.T, c *http.Client, url string) (int, http.Header, []byte) {
-	t.Helper()
-	resp, err := c.Get(url)
-	if err != nil {
-		t.Fatalf("GET %s: %v", url, err)
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatalf("read body: %v", err)
-	}
-	return resp.StatusCode, resp.Header, body
-}
-
-func assertStatusOK(t *testing.T, body []byte) {
-	t.Helper()
-	var b struct{ Status string }
-	if err := json.Unmarshal(body, &b); err != nil || b.Status != "ok" {
-		t.Errorf("want status ok, got body %s (err %v)", body, err)
-	}
-}
-
-func openPool(t *testing.T) *pgxpool.Pool {
-	t.Helper()
-	pool, err := pgx.NewPool(context.Background(), apptest.DB(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(pool.Close)
-	return pool
-}
-
 type syncBuffer struct {
 	mu  sync.Mutex
 	buf bytes.Buffer
@@ -203,15 +171,6 @@ func TestOpenAPI_ListsHealthPaths(t *testing.T) {
 	}
 }
 
-func contains(list []string, want string) bool {
-	for _, v := range list {
-		if v == want {
-			return true
-		}
-	}
-	return false
-}
-
 func TestUnknownRoute_IsProblemJSON(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
@@ -228,7 +187,7 @@ func TestUnknownRoute_IsProblemJSON(t *testing.T) {
 	}
 }
 
-func TestOpenAPI_ProblemCodeEnumListsRegisteredCodes(t *testing.T) {
+func TestOpenAPI_NoSharedProblemSchema(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
 	status, _, body := get(t, s.Client, s.URL+"/openapi.json")
@@ -237,23 +196,14 @@ func TestOpenAPI_ProblemCodeEnumListsRegisteredCodes(t *testing.T) {
 	}
 	var doc struct {
 		Components struct {
-			Schemas map[string]struct {
-				Properties map[string]struct {
-					Enum []string `json:"enum"`
-				} `json:"properties"`
-			} `json:"schemas"`
+			Schemas map[string]json.RawMessage `json:"schemas"`
 		} `json:"components"`
 	}
 	if err := json.Unmarshal(body, &doc); err != nil {
 		t.Fatalf("decode openapi.json: %v", err)
 	}
-	problem, ok := doc.Components.Schemas["Problem"]
-	if !ok {
-		t.Fatalf("openapi.json has no Problem schema")
-	}
-	enum := problem.Properties["code"].Enum
-	if !contains(enum, "NOT_READY") || !contains(enum, "NOT_FOUND") {
-		t.Errorf("code enum %v, want NOT_READY and NOT_FOUND", enum)
+	if _, ok := doc.Components.Schemas["Problem"]; ok {
+		t.Errorf("openapi.json has a shared Problem schema, every error response must list only its own codes")
 	}
 }
 
@@ -278,4 +228,45 @@ func TestDocs_OnlyInDev(t *testing.T) {
 			}
 		})
 	}
+}
+
+func get(t *testing.T, c *http.Client, url string) (int, http.Header, []byte) {
+	t.Helper()
+	resp, err := c.Get(url)
+	if err != nil {
+		t.Fatalf("GET %s: %v", url, err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read body: %v", err)
+	}
+	return resp.StatusCode, resp.Header, body
+}
+
+func assertStatusOK(t *testing.T, body []byte) {
+	t.Helper()
+	var b struct{ Status string }
+	if err := json.Unmarshal(body, &b); err != nil || b.Status != "ok" {
+		t.Errorf("want status ok, got body %s (err %v)", body, err)
+	}
+}
+
+func openPool(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	pool, err := pgx.NewPool(context.Background(), apptest.DB(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}
+
+func contains(list []string, want string) bool {
+	for _, v := range list {
+		if v == want {
+			return true
+		}
+	}
+	return false
 }

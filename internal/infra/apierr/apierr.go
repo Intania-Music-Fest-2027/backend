@@ -91,6 +91,10 @@ func newProblem(ctx context.Context, status int, msg string, errs []error) *Prob
 	return p
 }
 
+func LogUnhandled(ctx context.Context, err error) {
+	logUnhandled(ctx, http.StatusInternalServerError, []error{err})
+}
+
 func logUnhandled(ctx context.Context, status int, errs []error) {
 	if len(errs) == 0 {
 		slog.ErrorContext(ctx, "unhandled_error", "status", status)

@@ -27,34 +27,70 @@ import (
 const genericDetail = "The server could not complete the request. Try again later."
 
 var allCodes = []apierr.Code{
+	apierr.CodeActivityInactive,
+	apierr.CodeActivityNotFound,
+	apierr.CodeAlreadyInvited,
+	apierr.CodeAlreadyScanned,
+	apierr.CodeAlreadySignedUp,
 	apierr.CodeBadRequest,
 	apierr.CodeConflict,
+	apierr.CodeFeatureClosed,
 	apierr.CodeForbidden,
 	apierr.CodeInternalError,
+	apierr.CodeInviteNotFound,
+	apierr.CodeLoginFailed,
 	apierr.CodeMethodNotAllowed,
 	apierr.CodeNotFound,
 	apierr.CodeNotReady,
+	apierr.CodeNotRegistered,
 	apierr.CodePayloadTooLarge,
+	apierr.CodeQRExpired,
+	apierr.CodeQRInvalid,
 	apierr.CodeRankClosed,
 	apierr.CodeRateLimited,
+	apierr.CodeRegistrationClosed,
+	apierr.CodeSelfInvite,
+	apierr.CodeStudentIDInvalid,
 	apierr.CodeUnauthorized,
 	apierr.CodeUnavailable,
+	apierr.CodeUserNotFound,
 	apierr.CodeValidationFailed,
 }
 
 var upperSnake = regexp.MustCompile(`^[A-Z][A-Z_]*$`)
 
-func enumOf(t *testing.T) []string {
-	t.Helper()
-	s := apierr.Code("").Schema(nil)
-	if s.Type != huma.TypeString {
-		t.Fatalf("schema type %q, want string", s.Type)
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+type emptyIn struct{}
+
+type emptyOut struct {
+	Body struct {
+		OK bool `json:"ok"`
 	}
-	out := make([]string, 0, len(s.Enum))
-	for _, v := range s.Enum {
-		out = append(out, v.(string))
-	}
-	return out
+}
+
+type logEntry struct {
+	Msg        string  `json:"msg"`
+	Status     float64 `json:"status"`
+	ErrorType  string  `json:"error_type"`
+	SQLState   string  `json:"sqlstate"`
+	Constraint string  `json:"constraint"`
+	TableName  string  `json:"table"`
 }
 
 func TestCodes_EveryConstantIsRegistered(t *testing.T) {
@@ -145,6 +181,31 @@ func TestNew_ClientErrorWithEmptyDetailStaysEmpty(t *testing.T) {
 	t.Parallel()
 	if p := apierr.New(apierr.CodeBadRequest, ""); p.Detail != "" {
 		t.Errorf("detail %q, want empty for a 4xx", p.Detail)
+	}
+}
+
+func TestNew_UnknownCodeLogsErrorWithCodeName(t *testing.T) {
+	logs := &syncBuffer{}
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	p := apierr.New(apierr.Code("NO_SUCH_CODE"), "boom")
+	if p.Code != apierr.CodeInternalError || p.Status != http.StatusInternalServerError {
+		t.Fatalf("got code %s status %d, want INTERNAL_ERROR 500", p.Code, p.Status)
+	}
+	found := false
+	for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
+		var e map[string]any
+		if json.Unmarshal([]byte(line), &e) != nil {
+			continue
+		}
+		if e["msg"] == "unknown_error_code" && e["level"] == "ERROR" && e["code"] == "NO_SUCH_CODE" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("no unknown_error_code ERROR log with the code name, log: %s", logs.String())
 	}
 }
 
@@ -247,119 +308,6 @@ func TestSchema_EnumIsSortedAndDocumented(t *testing.T) {
 	if !regexp.MustCompile(`(?m)^- NOT_FOUND \(404\): `).MatchString(desc) {
 		t.Errorf("description lacks NOT_FOUND line: %q", desc)
 	}
-}
-
-type syncBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *syncBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *syncBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
-}
-
-type emptyIn struct{}
-
-type emptyOut struct {
-	Body struct {
-		OK bool `json:"ok"`
-	}
-}
-
-func problemServer(t *testing.T) (*httptest.Server, *syncBuffer) {
-	t.Helper()
-	apierr.Install()
-	logs := &syncBuffer{}
-	prev := slog.Default()
-	slog.SetDefault(slog.New(slog.NewJSONHandler(logs, nil)))
-	t.Cleanup(func() { slog.SetDefault(prev) })
-
-	r := chi.NewRouter()
-	api := humachi.New(r, huma.DefaultConfig("probe", "1"))
-	huma.Register(api, huma.Operation{OperationID: "boom", Method: http.MethodGet, Path: "/boom"},
-		func(context.Context, *emptyIn) (*emptyOut, error) {
-			return nil, errors.New("secret db detail")
-		})
-	huma.Register(api, huma.Operation{OperationID: "pg", Method: http.MethodGet, Path: "/pg"},
-		func(context.Context, *emptyIn) (*emptyOut, error) {
-			return nil, fmt.Errorf("insert user: %w", &pgconn.PgError{
-				Code:           "23505",
-				Message:        "Key (email)=(secret@example.com) already exists",
-				ConstraintName: "users_email_key",
-				TableName:      "users",
-			})
-		})
-	huma.Register(api, huma.Operation{OperationID: "wrapped404", Method: http.MethodGet, Path: "/wrapped404"},
-		func(context.Context, *emptyIn) (*emptyOut, error) {
-			return nil, fmt.Errorf("find code: %w", apierr.New(apierr.CodeNotFound, "The code does not exist."))
-		})
-	huma.Register(api, huma.Operation{OperationID: "invalid", Method: http.MethodGet, Path: "/invalid"},
-		func(context.Context, *emptyIn) (*emptyOut, error) {
-			return nil, huma.Error422UnprocessableEntity("bad input",
-				&huma.ErrorDetail{Message: "name is required", Location: "body.name"})
-		})
-	huma.Register(api, huma.Operation{OperationID: "plain4xx", Method: http.MethodGet, Path: "/plain4xx"},
-		func(context.Context, *emptyIn) (*emptyOut, error) {
-			return nil, huma.Error400BadRequest("bad request", errors.New("plain internal text"))
-		})
-	huma.Register(api, huma.Operation{OperationID: "huma503", Method: http.MethodGet, Path: "/huma503"},
-		func(context.Context, *emptyIn) (*emptyOut, error) {
-			return nil, huma.Error503ServiceUnavailable("try later")
-		})
-	huma.Register(api, huma.Operation{OperationID: "designed503", Method: http.MethodGet, Path: "/designed503"},
-		func(context.Context, *emptyIn) (*emptyOut, error) {
-			return nil, apierr.New(apierr.CodeUnavailable, "try later")
-		})
-	srv := httptest.NewServer(r)
-	t.Cleanup(srv.Close)
-	return srv, logs
-}
-
-func getProblem(t *testing.T, url string) (int, []byte, map[string]any) {
-	t.Helper()
-	resp, err := http.Get(url)
-	if err != nil {
-		t.Fatalf("GET %s: %v", url, err)
-	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var body map[string]any
-	if err := json.Unmarshal(raw, &body); err != nil {
-		t.Fatalf("decode %s: %v", raw, err)
-	}
-	return resp.StatusCode, raw, body
-}
-
-type logEntry struct {
-	Msg        string  `json:"msg"`
-	Status     float64 `json:"status"`
-	ErrorType  string  `json:"error_type"`
-	SQLState   string  `json:"sqlstate"`
-	Constraint string  `json:"constraint"`
-	TableName  string  `json:"table"`
-}
-
-func logEntries(t *testing.T, logs string) []logEntry {
-	t.Helper()
-	var out []logEntry
-	for _, line := range strings.Split(strings.TrimSpace(logs), "\n") {
-		var e logEntry
-		if json.Unmarshal([]byte(line), &e) == nil {
-			out = append(out, e)
-		}
-	}
-	return out
 }
 
 func TestLeak_500HidesErrorTextAndLogsType(t *testing.T) {
@@ -499,27 +447,94 @@ func TestDesignedServerErrorKeepsDetail(t *testing.T) {
 	}
 }
 
-func TestNew_UnknownCodeLogsErrorWithCodeName(t *testing.T) {
+func enumOf(t *testing.T) []string {
+	t.Helper()
+	s := apierr.Code("").Schema(nil)
+	if s.Type != huma.TypeString {
+		t.Fatalf("schema type %q, want string", s.Type)
+	}
+	out := make([]string, 0, len(s.Enum))
+	for _, v := range s.Enum {
+		out = append(out, v.(string))
+	}
+	return out
+}
+
+func problemServer(t *testing.T) (*httptest.Server, *syncBuffer) {
+	t.Helper()
+	apierr.Install()
 	logs := &syncBuffer{}
 	prev := slog.Default()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(logs, nil)))
 	t.Cleanup(func() { slog.SetDefault(prev) })
 
-	p := apierr.New(apierr.Code("NO_SUCH_CODE"), "boom")
-	if p.Code != apierr.CodeInternalError || p.Status != http.StatusInternalServerError {
-		t.Fatalf("got code %s status %d, want INTERNAL_ERROR 500", p.Code, p.Status)
+	r := chi.NewRouter()
+	api := humachi.New(r, huma.DefaultConfig("probe", "1"))
+	huma.Register(api, huma.Operation{OperationID: "boom", Method: http.MethodGet, Path: "/boom"},
+		func(context.Context, *emptyIn) (*emptyOut, error) {
+			return nil, errors.New("secret db detail")
+		})
+	huma.Register(api, huma.Operation{OperationID: "pg", Method: http.MethodGet, Path: "/pg"},
+		func(context.Context, *emptyIn) (*emptyOut, error) {
+			return nil, fmt.Errorf("insert user: %w", &pgconn.PgError{
+				Code:           "23505",
+				Message:        "Key (email)=(secret@example.com) already exists",
+				ConstraintName: "users_email_key",
+				TableName:      "users",
+			})
+		})
+	huma.Register(api, huma.Operation{OperationID: "wrapped404", Method: http.MethodGet, Path: "/wrapped404"},
+		func(context.Context, *emptyIn) (*emptyOut, error) {
+			return nil, fmt.Errorf("find code: %w", apierr.New(apierr.CodeNotFound, "The code does not exist."))
+		})
+	huma.Register(api, huma.Operation{OperationID: "invalid", Method: http.MethodGet, Path: "/invalid"},
+		func(context.Context, *emptyIn) (*emptyOut, error) {
+			return nil, huma.Error422UnprocessableEntity("bad input",
+				&huma.ErrorDetail{Message: "name is required", Location: "body.name"})
+		})
+	huma.Register(api, huma.Operation{OperationID: "plain4xx", Method: http.MethodGet, Path: "/plain4xx"},
+		func(context.Context, *emptyIn) (*emptyOut, error) {
+			return nil, huma.Error400BadRequest("bad request", errors.New("plain internal text"))
+		})
+	huma.Register(api, huma.Operation{OperationID: "huma503", Method: http.MethodGet, Path: "/huma503"},
+		func(context.Context, *emptyIn) (*emptyOut, error) {
+			return nil, huma.Error503ServiceUnavailable("try later")
+		})
+	huma.Register(api, huma.Operation{OperationID: "designed503", Method: http.MethodGet, Path: "/designed503"},
+		func(context.Context, *emptyIn) (*emptyOut, error) {
+			return nil, apierr.New(apierr.CodeUnavailable, "try later")
+		})
+	srv := httptest.NewServer(r)
+	t.Cleanup(srv.Close)
+	return srv, logs
+}
+
+func getProblem(t *testing.T, url string) (int, []byte, map[string]any) {
+	t.Helper()
+	resp, err := http.Get(url)
+	if err != nil {
+		t.Fatalf("GET %s: %v", url, err)
 	}
-	found := false
-	for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
-		var e map[string]any
-		if json.Unmarshal([]byte(line), &e) != nil {
-			continue
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(raw, &body); err != nil {
+		t.Fatalf("decode %s: %v", raw, err)
+	}
+	return resp.StatusCode, raw, body
+}
+
+func logEntries(t *testing.T, logs string) []logEntry {
+	t.Helper()
+	var out []logEntry
+	for _, line := range strings.Split(strings.TrimSpace(logs), "\n") {
+		var e logEntry
+		if json.Unmarshal([]byte(line), &e) == nil {
+			out = append(out, e)
 		}
-		if e["msg"] == "unknown_error_code" && e["level"] == "ERROR" && e["code"] == "NO_SUCH_CODE" {
-			found = true
-		}
 	}
-	if !found {
-		t.Errorf("no unknown_error_code ERROR log with the code name, log: %s", logs.String())
-	}
+	return out
 }
