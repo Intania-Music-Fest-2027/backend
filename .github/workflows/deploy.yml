@@ -11,6 +11,11 @@ on:
         description: "Moving image tag: staging-latest or prod-latest"
         required: true
         type: string
+    secrets:
+      GCP_WORKLOAD_IDENTITY_PROVIDER:
+        required: true
+      GCP_SERVICE_ACCOUNT:
+        required: true
 
 permissions:
   contents: read
