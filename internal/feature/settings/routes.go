@@ -31,26 +31,26 @@ type publicOutput struct {
 }
 
 type adminView struct {
-	RoundEngOpen          bool      `json:"roundEngOpen"`
-	RoundChulaOpen        bool      `json:"roundChulaOpen"`
-	RoundExternalOpen     bool      `json:"roundExternalOpen"`
-	GroupRankPageOpen     bool      `json:"groupRankPageOpen"`
-	RewardPageOpen        bool      `json:"rewardPageOpen"`
-	MapPageOpen           bool      `json:"mapPageOpen"`
-	EngInviterPoints      int32     `json:"engInviterPoints"`
-	EngInviteePoints      int32     `json:"engInviteePoints"`
-	OtherInviterPoints    int32     `json:"otherInviterPoints"`
-	OtherInviteePoints    int32     `json:"otherInviteePoints"`
-	RedeemOpen            bool      `json:"redeemOpen"`
-	RewardEngVisible      bool      `json:"rewardEngVisible"`
-	RewardGeneralVisible  bool      `json:"rewardGeneralVisible"`
-	RedemptionEngOpen     bool      `json:"redemptionEngOpen"`
-	RedemptionGeneralOpen bool      `json:"redemptionGeneralOpen"`
-	FoodTicketOpen        bool      `json:"foodTicketOpen"`
-	EventEntryOpen        bool      `json:"eventEntryOpen"`
-	ScanOpen              bool      `json:"scanOpen"`
-	RegistrationTarget    int32     `json:"registrationTarget"`
-	UpdatedAt             time.Time `json:"updatedAt"`
+	RoundEngOpen          bool      `json:"roundEngOpen" doc:"Early-bird sign-up for Engineering students is open. Editable"`
+	RoundChulaOpen        bool      `json:"roundChulaOpen" doc:"Sign-up for Chula students is open. Editable"`
+	RoundExternalOpen     bool      `json:"roundExternalOpen" doc:"Sign-up for staff, alumni and others is on. Works only while roundChulaOpen is on. Editable"`
+	GroupRankPageOpen     bool      `json:"groupRankPageOpen" doc:"Group Rank page is open. Editable"`
+	RewardPageOpen        bool      `json:"rewardPageOpen" doc:"Reward page is open. Editable"`
+	MapPageOpen           bool      `json:"mapPageOpen" doc:"Map page is open. Read-only for now"`
+	EngInviterPoints      int32     `json:"engInviterPoints" doc:"Points to the inviter when the inviter is an Engineering student. Read-only for now"`
+	EngInviteePoints      int32     `json:"engInviteePoints" doc:"Points to the invitee when the inviter is an Engineering student. Read-only for now"`
+	OtherInviterPoints    int32     `json:"otherInviterPoints" doc:"Points to the inviter otherwise. Read-only for now"`
+	OtherInviteePoints    int32     `json:"otherInviteePoints" doc:"Points to the invitee otherwise. Read-only for now"`
+	RedeemOpen            bool      `json:"redeemOpen" doc:"Users can type admin codes after sign-up. Read-only for now"`
+	RewardEngVisible      bool      `json:"rewardEngVisible" doc:"Engineering-only rewards are visible. Read-only for now"`
+	RewardGeneralVisible  bool      `json:"rewardGeneralVisible" doc:"General rewards are visible. Read-only for now"`
+	RedemptionEngOpen     bool      `json:"redemptionEngOpen" doc:"Engineering-only rewards can be redeemed. Read-only for now"`
+	RedemptionGeneralOpen bool      `json:"redemptionGeneralOpen" doc:"General rewards can be redeemed. Read-only for now"`
+	FoodTicketOpen        bool      `json:"foodTicketOpen" doc:"Staff can scan food-ticket pickup. Read-only for now"`
+	EventEntryOpen        bool      `json:"eventEntryOpen" doc:"Staff can scan event entry. Read-only for now"`
+	ScanOpen              bool      `json:"scanOpen" doc:"Staff can scan at activities. Read-only for now"`
+	RegistrationTarget    int32     `json:"registrationTarget" doc:"Sign-up target shown on the admin dashboard. Read-only for now"`
+	UpdatedAt             time.Time `json:"updatedAt" doc:"Last change to any setting"`
 }
 
 type adminOutput struct {
@@ -84,7 +84,7 @@ func Register(public, admin huma.API, svc *Service, userID func(context.Context)
 		Method:      http.MethodGet,
 		Path:        "/settings",
 		Summary:     "Read which sign-up rounds and pages are open",
-		Description: "Cached for up to 5 seconds, so a change can take that long to show.",
+		Description: "The server caches the values for 5 seconds and clients may cache the response for 5 more, so a change can take up to about 10 seconds to show.",
 		Tags:        []string{"settings"},
 	}), func(ctx context.Context, _ *struct{}) (*publicOutput, error) {
 		row, err := svc.Get(ctx)
@@ -99,9 +99,10 @@ func Register(public, admin huma.API, svc *Service, userID func(context.Context)
 		Method:      http.MethodGet,
 		Path:        "/settings",
 		Summary:     "Read all site settings",
+		Description: "Always reads the database, never the cache, so it shows changes made on any server.",
 		Tags:        []string{"settings"},
 	}), func(ctx context.Context, _ *struct{}) (*adminOutput, error) {
-		row, err := svc.Get(ctx)
+		row, err := svc.Fresh(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -113,7 +114,7 @@ func Register(public, admin huma.API, svc *Service, userID func(context.Context)
 		Method:      http.MethodPatch,
 		Path:        "/settings",
 		Summary:     "Open or close sign-up rounds and pages",
-		Description: "Changes only the fields that are sent. Other servers may show the old values for up to 5 seconds.",
+		Description: "Changes only the fields that are sent. GET /settings on other servers may show the old values for up to about 10 seconds.",
 		Tags:        []string{"settings"},
 	}, apierr.BodyDocs(huma.ErrorDetail{Message: "unexpected property", Location: "body.scanOpen", Value: true})...), func(ctx context.Context, in *patchInput) (*patchOutput, error) {
 		adminID, err := userID(ctx)

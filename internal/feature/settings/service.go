@@ -65,6 +65,20 @@ func (s *Service) Get(ctx context.Context) (db.SiteSetting, error) {
 	gen := s.gen
 	s.mu.RUnlock()
 
+	row, err := s.Fresh(ctx)
+	if err != nil {
+		return db.SiteSetting{}, err
+	}
+
+	s.mu.Lock()
+	if s.gen == gen {
+		s.cached, s.fetchedAt, s.valid = row, now, true
+	}
+	s.mu.Unlock()
+	return row, nil
+}
+
+func (s *Service) Fresh(ctx context.Context) (db.SiteSetting, error) {
 	row, err := s.load(ctx)
 	if errors.Is(err, pgx.ErrNoRows) {
 		slog.ErrorContext(ctx, "site_settings_row_missing", "id", 1)
@@ -73,12 +87,6 @@ func (s *Service) Get(ctx context.Context) (db.SiteSetting, error) {
 	if err != nil {
 		return db.SiteSetting{}, fmt.Errorf("get site settings: %w", err)
 	}
-
-	s.mu.Lock()
-	if s.gen == gen {
-		s.cached, s.fetchedAt, s.valid = row, now, true
-	}
-	s.mu.Unlock()
 	return row, nil
 }
 

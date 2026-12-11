@@ -118,7 +118,7 @@ func TestAdminSettings_PatchUpdatesOnlySentFields(t *testing.T) {
 	if got := publicToggles(t, s); got != (toggles{RewardPageOpen: true}) {
 		t.Fatalf("public before patch %+v", got)
 	}
-	before := time.Now().Add(-time.Second)
+	before := dbUpdatedAt(t, s.Pool)
 
 	resp := s.Do(t, http.MethodPatch, "/api/v1/admin/settings", map[string]any{"roundEngOpen": true, "groupRankPageOpen": true})
 	if resp.StatusCode != http.StatusOK {
@@ -135,8 +135,8 @@ func TestAdminSettings_PatchUpdatesOnlySentFields(t *testing.T) {
 	if out.toggles != want {
 		t.Errorf("response %+v, want %+v", out.toggles, want)
 	}
-	if out.UpdatedAt.Before(before) {
-		t.Errorf("updatedAt %v is not after %v", out.UpdatedAt, before)
+	if after := dbUpdatedAt(t, s.Pool); !out.UpdatedAt.Equal(after) || !after.After(before) {
+		t.Errorf("updatedAt %v, db updated_at %v, want the db value and later than %v", out.UpdatedAt, after, before)
 	}
 	if got := dbToggles(t, s.Pool); got != want {
 		t.Errorf("db %+v, want %+v", got, want)
@@ -177,6 +177,26 @@ func TestAdminSettings_GetFullRow(t *testing.T) {
 		t.Errorf("updatedAt missing: %s", resp.Body)
 	} else if _, err := time.Parse(time.RFC3339, s); err != nil {
 		t.Errorf("updatedAt %q: %v", s, err)
+	}
+}
+
+func TestAdminSettings_GetSkipsCache(t *testing.T) {
+	t.Parallel()
+	s := apptest.NewServer(t)
+	signIn(t, s, "admin")
+	if got := publicToggles(t, s); got != (toggles{}) {
+		t.Fatalf("public before change %+v", got)
+	}
+	setDB(t, s.Pool, "reward_page_open = true")
+	if got := publicToggles(t, s); got != (toggles{}) {
+		t.Fatalf("public within the TTL %+v, want the cached all-false values", got)
+	}
+	resp := s.Do(t, http.MethodGet, "/api/v1/admin/settings", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
+	}
+	if body := decodeData(t, resp); body["rewardPageOpen"] != true {
+		t.Errorf("admin settings %s, want rewardPageOpen true from the database", resp.Body)
 	}
 }
 
@@ -262,6 +282,15 @@ FROM site_settings WHERE id = 1`).Scan(&g.RoundEngOpen, &g.RoundChulaOpen, &g.Ro
 		t.Fatalf("read site_settings: %v", err)
 	}
 	return g
+}
+
+func dbUpdatedAt(t *testing.T, pool *pgxpool.Pool) time.Time {
+	t.Helper()
+	var at time.Time
+	if err := pool.QueryRow(context.Background(), "SELECT updated_at FROM site_settings WHERE id = 1").Scan(&at); err != nil {
+		t.Fatalf("read updated_at: %v", err)
+	}
+	return at
 }
 
 func signIn(t *testing.T, s *apptest.Server, role string) {

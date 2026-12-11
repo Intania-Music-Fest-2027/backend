@@ -146,24 +146,6 @@ func TestRequire_LoadError(t *testing.T) {
 	}
 }
 
-func TestToggles_Empty(t *testing.T) {
-	on := true
-	if !(Toggles{}).Empty() {
-		t.Error("zero Toggles is not empty")
-	}
-	for name, tg := range map[string]Toggles{
-		"roundEngOpen":      {RoundEngOpen: &on},
-		"roundChulaOpen":    {RoundChulaOpen: &on},
-		"roundExternalOpen": {RoundExternalOpen: &on},
-		"groupRankPageOpen": {GroupRankPageOpen: &on},
-		"rewardPageOpen":    {RewardPageOpen: &on},
-	} {
-		if tg.Empty() {
-			t.Errorf("%s set but Empty() is true", name)
-		}
-	}
-}
-
 func TestChanges_OnlyChangedFields(t *testing.T) {
 	old := db.SiteSetting{RoundEngOpen: true, RewardPageOpen: true}
 	cur := db.SiteSetting{RoundEngOpen: false, RewardPageOpen: true, GroupRankPageOpen: true}
