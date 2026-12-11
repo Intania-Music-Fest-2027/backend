@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Intania-Music-Fest-2027/backend/internal/apptest"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/auth"
@@ -136,6 +137,17 @@ func TestSignup_EngStudent(t *testing.T) {
 	}
 	if round != "eng" {
 		t.Errorf("round %q, want eng", round)
+	}
+	var outcomes []string
+	rows, err := s.Pool.Query(context.Background(), "SELECT outcome::text FROM signup_events ORDER BY id")
+	if err == nil {
+		outcomes, err = pgx.CollectRows(rows, pgx.RowTo[string])
+	}
+	if err != nil {
+		t.Fatalf("read signup events: %v", err)
+	}
+	if !slices.Equal(outcomes, []string{"to_form", "signed_up"}) {
+		t.Errorf("signup events %q, want to_form then signed_up", outcomes)
 	}
 
 	me := s.Do(t, http.MethodGet, "/api/v1/me", nil)

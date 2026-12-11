@@ -158,5 +158,6 @@ func (s *Service) SignUp(ctx context.Context, email string, in Input) (db.User, 
 		return db.User{}, fmt.Errorf("commit sign-up: %w", err)
 	}
 	slog.InfoContext(ctx, "signup", attrs...)
+	auth.RecordSignupEvent(ctx, db.New(s.pool), id, db.SignupOutcomeSignedUp)
 	return u, nil
 }

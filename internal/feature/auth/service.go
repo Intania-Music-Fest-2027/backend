@@ -89,8 +89,10 @@ func (s *Service) FinishLogin(ctx context.Context, oauthToken, state, code strin
 			return http.Cookie{}, false, err
 		}
 		if _, ok := SignUpRound(id, OpenRounds{Eng: site.RoundEngOpen, Chula: site.RoundChulaOpen, External: site.RoundExternalOpen}); !ok {
+			RecordSignupEvent(ctx, db.New(s.pool), id, db.SignupOutcomeClosed)
 			return http.Cookie{}, false, apierr.New(apierr.CodeRegistrationClosed, RegistrationClosedDetail)
 		}
+		RecordSignupEvent(ctx, db.New(s.pool), id, db.SignupOutcomeToForm)
 		token := s.signer.sign(purposePending, id.Email, now.Add(pendingTTL))
 		return s.cookie(pendingCookie, "/", token, pendingTTL), true, nil
 	}
@@ -99,6 +101,13 @@ func (s *Service) FinishLogin(ctx context.Context, oauthToken, state, code strin
 	}
 	slog.InfoContext(ctx, "login", "user_id", userID)
 	return s.SessionCookie(userID), false, nil
+}
+
+func RecordSignupEvent(ctx context.Context, q *db.Queries, id Identity, outcome db.SignupOutcome) {
+	err := q.InsertSignupEvent(ctx, db.InsertSignupEventParams{AccountKind: db.AccountKind(id.Kind), Outcome: outcome})
+	if err != nil {
+		apierr.LogUnhandled(ctx, fmt.Errorf("record signup event: %w", err))
+	}
 }
 
 func (s *Service) RequireAdmin(ctx context.Context) error {
