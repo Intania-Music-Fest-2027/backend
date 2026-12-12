@@ -206,10 +206,9 @@ func TestAdminSettings_PatchAppliesToSignUpRightAway(t *testing.T) {
 	signIn(t, s, "admin")
 	patch(t, s, map[string]any{"roundExternalOpen": true})
 
-	startSignup(t, s, "someone@gmail.com")
-	resp := s.Do(t, http.MethodPost, "/api/v1/signup", gmailForm())
-	if resp.StatusCode != http.StatusForbidden || resp.Code(t) != "REGISTRATION_CLOSED" {
-		t.Fatalf("external open but chula closed: status %d, body %s", resp.StatusCode, resp.Body)
+	resp := s.GoogleLogin(t, auth.Claims{Email: "someone@gmail.com", EmailVerified: true})
+	if loc := resp.Header.Get("Location"); loc != apptest.FrontendURL+"/login?error=REGISTRATION_CLOSED" {
+		t.Fatalf("external open but chula closed: google login redirected to %q", loc)
 	}
 	if n := countUsers(t, s.Pool, "someone@gmail.com"); n != 0 {
 		t.Fatalf("%d users created while closed", n)
