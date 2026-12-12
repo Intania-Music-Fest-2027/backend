@@ -1,41 +1,36 @@
 package settings
 
-type Round string
+type Phase string
 
 const (
-	RoundClosed Round = "closed"
-	RoundEng    Round = "eng"
-	RoundChula  Round = "chula"
-	RoundAll    Round = "all"
+	PhaseClosed Phase = "closed"
+	PhaseEng    Phase = "eng"
+	PhaseChula  Phase = "chula"
+	PhaseAll    Phase = "all"
 )
 
-type roundFlags struct {
-	Eng, Chula, External bool
-}
-
-func (r Round) flags() (roundFlags, bool) {
-	switch r {
-	case RoundClosed:
-		return roundFlags{}, true
-	case RoundEng:
-		return roundFlags{Eng: true}, true
-	case RoundChula:
-		return roundFlags{Eng: true, Chula: true}, true
-	case RoundAll:
-		return roundFlags{Eng: true, Chula: true, External: true}, true
-	}
-	return roundFlags{}, false
-}
-
-func roundOf(f roundFlags) Round {
+func PhaseOf(eng, chula, external bool) Phase {
 	switch {
-	case f.Chula && f.External:
-		return RoundAll
-	case f.Chula:
-		return RoundChula
-	case f.Eng:
-		return RoundEng
+	case chula && external:
+		return PhaseAll
+	case chula:
+		return PhaseChula
+	case eng:
+		return PhaseEng
 	default:
-		return RoundClosed
+		return PhaseClosed
+	}
+}
+
+func Rounds(p Phase) (eng, chula, external bool) {
+	switch p {
+	case PhaseEng:
+		return true, false, false
+	case PhaseChula:
+		return true, true, false
+	case PhaseAll:
+		return true, true, true
+	default:
+		return false, false, false
 	}
 }

@@ -16,18 +16,14 @@ import (
 
 const ClosedDetail = "This feature isn't open yet."
 
-type Toggles struct {
-	Round             *Round
+type Patch struct {
+	Phase             *Phase
 	GroupRankPageOpen *bool
 	RewardPageOpen    *bool
 }
 
-func (t Toggles) Empty() bool {
-	return t.Round == nil && t.GroupRankPageOpen == nil && t.RewardPageOpen == nil
-}
-
-func roundOfRow(r db.SiteSetting) Round {
-	return roundOf(roundFlags{Eng: r.RoundEngOpen, Chula: r.RoundChulaOpen, External: r.RoundExternalOpen})
+func PhaseOfRow(row db.SiteSetting) Phase {
+	return PhaseOf(row.RoundEngOpen, row.RoundChulaOpen, row.RoundExternalOpen)
 }
 
 type Service struct {
@@ -57,14 +53,17 @@ func (s *Service) Require(ctx context.Context, flag func(db.SiteSetting) bool) e
 	return nil
 }
 
-func (s *Service) UpdateToggles(ctx context.Context, adminID uuid.UUID, t Toggles) (db.SiteSetting, error) {
-	params := db.UpdateFeatureTogglesParams{GroupRankPageOpen: t.GroupRankPageOpen, RewardPageOpen: t.RewardPageOpen}
-	if t.Round != nil {
-		f, ok := t.Round.flags()
-		if !ok {
-			return db.SiteSetting{}, fmt.Errorf("unknown round %q", *t.Round)
+func (s *Service) Update(ctx context.Context, adminID uuid.UUID, p Patch) (db.SiteSetting, error) {
+	params := db.UpdateSiteSettingsParams{
+		GroupRankPageOpen: p.GroupRankPageOpen,
+		RewardPageOpen:    p.RewardPageOpen,
+	}
+	if p.Phase != nil {
+		eng, chula, external := Rounds(*p.Phase)
+		if PhaseOf(eng, chula, external) != *p.Phase {
+			return db.SiteSetting{}, fmt.Errorf("unknown phase %q", *p.Phase)
 		}
-		params.RoundEngOpen, params.RoundChulaOpen, params.RoundExternalOpen = &f.Eng, &f.Chula, &f.External
+		params.RoundEngOpen, params.RoundChulaOpen, params.RoundExternalOpen = &eng, &chula, &external
 	}
 
 	tx, err := s.pool.Begin(ctx)
@@ -78,9 +77,9 @@ func (s *Service) UpdateToggles(ctx context.Context, adminID uuid.UUID, t Toggle
 	if err != nil {
 		return db.SiteSetting{}, readError(ctx, "lock site settings", err)
 	}
-	row, err := q.UpdateFeatureToggles(ctx, params)
+	row, err := q.UpdateSiteSettings(ctx, params)
 	if err != nil {
-		return db.SiteSetting{}, fmt.Errorf("update feature toggles: %w", err)
+		return db.SiteSetting{}, fmt.Errorf("update site settings: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return db.SiteSetting{}, fmt.Errorf("commit update settings: %w", err)
@@ -102,8 +101,8 @@ func readError(ctx context.Context, op string, err error) error {
 
 func changes(old, cur db.SiteSetting) []any {
 	var attrs []any
-	if o, c := roundOfRow(old), roundOfRow(cur); o != c {
-		attrs = append(attrs, slog.Group("registration_state", "old", string(o), "new", string(c)))
+	if o, c := PhaseOfRow(old), PhaseOfRow(cur); o != c {
+		attrs = append(attrs, slog.Group("registration_phase", "old", string(o), "new", string(c)))
 	}
 	fields := []struct {
 		name     string

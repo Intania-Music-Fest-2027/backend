@@ -3,7 +3,6 @@ package settings_test
 import (
 	"context"
 	"encoding/json"
-	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -17,7 +16,7 @@ import (
 )
 
 type view struct {
-	RegistrationState string `json:"registrationState"`
+	RegistrationPhase string `json:"registrationPhase"`
 	GroupRankPageOpen bool   `json:"groupRankPageOpen"`
 	RewardPageOpen    bool   `json:"rewardPageOpen"`
 }
@@ -27,9 +26,9 @@ type roundColumns struct {
 }
 
 var (
-	closedView = view{RegistrationState: "closed"}
-	viewKeys   = []string{"groupRankPageOpen", "registrationState", "rewardPageOpen"}
-	states     = []struct {
+	closedView = view{RegistrationPhase: "closed"}
+	viewKeys   = []string{"groupRankPageOpen", "registrationPhase", "rewardPageOpen"}
+	phases     = []struct {
 		name string
 		cols roundColumns
 	}{
@@ -59,7 +58,7 @@ func TestSettings_PublicWithoutSession(t *testing.T) {
 	}
 }
 
-func TestSettings_PublicStateFollowsSignUpRules(t *testing.T) {
+func TestSettings_PublicPhaseFollowsSignUpRules(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		cols roundColumns
@@ -79,8 +78,8 @@ func TestSettings_PublicStateFollowsSignUpRules(t *testing.T) {
 			t.Parallel()
 			s := apptest.NewServer(t)
 			setRounds(t, s.Pool, tt.cols)
-			if got := publicView(t, s).RegistrationState; got != tt.want {
-				t.Errorf("columns %+v: registrationState %q, want %q", tt.cols, got, tt.want)
+			if got := publicView(t, s).RegistrationPhase; got != tt.want {
+				t.Errorf("columns %+v: registrationPhase %q, want %q", tt.cols, got, tt.want)
 			}
 		})
 	}
@@ -89,7 +88,7 @@ func TestSettings_PublicStateFollowsSignUpRules(t *testing.T) {
 func TestAdminSettings_SignedOut(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
-	requests := map[string]any{http.MethodGet: nil, http.MethodPatch: map[string]any{"registrationState": "all"}}
+	requests := map[string]any{http.MethodGet: nil, http.MethodPatch: map[string]any{"registrationPhase": "all"}}
 	for method, body := range requests {
 		resp := s.Do(t, method, "/api/v1/admin/settings", body)
 		if resp.StatusCode != http.StatusUnauthorized || resp.Code(t) != "UNAUTHORIZED" {
@@ -106,7 +105,7 @@ func TestAdminSettings_NotAdmin(t *testing.T) {
 			t.Parallel()
 			s := apptest.NewServer(t)
 			signIn(t, s, role)
-			requests := map[string]any{http.MethodGet: nil, http.MethodPatch: map[string]any{"registrationState": "all"}}
+			requests := map[string]any{http.MethodGet: nil, http.MethodPatch: map[string]any{"registrationPhase": "all"}}
 			for method, body := range requests {
 				resp := s.Do(t, method, "/api/v1/admin/settings", body)
 				if resp.StatusCode != http.StatusForbidden || resp.Code(t) != "FORBIDDEN" {
@@ -122,15 +121,13 @@ func TestAdminSettings_PatchInvalidBody(t *testing.T) {
 	t.Parallel()
 	cases := map[string]map[string]any{
 		"unknown field":             {"scanOpen": true},
-		"unknown and known fields":  {"registrationState": "eng", "scanOpen": true},
+		"unknown and known fields":  {"registrationPhase": "eng", "scanOpen": true},
 		"old round field":           {"roundEngOpen": true},
-		"empty":                     {},
-		"unknown state":             {"registrationState": "external"},
-		"state with other case":     {"registrationState": "Eng"},
-		"state not a string":        {"registrationState": true},
-		"state null":                {"registrationState": nil},
+		"old state field":           {"registrationState": "eng"},
+		"unknown phase":             {"registrationPhase": "external"},
+		"phase with other case":     {"registrationPhase": "Eng"},
+		"phase not a string":        {"registrationPhase": true},
 		"page toggle not a boolean": {"groupRankPageOpen": "yes"},
-		"page toggle null":          {"rewardPageOpen": nil},
 	}
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -146,9 +143,9 @@ func TestAdminSettings_PatchInvalidBody(t *testing.T) {
 	}
 }
 
-func TestAdminSettings_PatchEachState(t *testing.T) {
+func TestAdminSettings_PatchEachPhase(t *testing.T) {
 	t.Parallel()
-	for _, st := range states {
+	for _, st := range phases {
 		t.Run(st.name, func(t *testing.T) {
 			t.Parallel()
 			s := apptest.NewServer(t)
@@ -158,9 +155,9 @@ func TestAdminSettings_PatchEachState(t *testing.T) {
 				start = roundColumns{}
 			}
 			setRounds(t, s.Pool, start)
-			want := view{RegistrationState: st.name}
+			want := view{RegistrationPhase: st.name}
 
-			if got := patch(t, s, map[string]any{"registrationState": st.name}); got != want {
+			if got := patch(t, s, map[string]any{"registrationPhase": st.name}); got != want {
 				t.Errorf("response %+v, want %+v", got, want)
 			}
 			if got := dbRounds(t, s.Pool); got != st.cols {
@@ -169,8 +166,8 @@ func TestAdminSettings_PatchEachState(t *testing.T) {
 			if got := publicView(t, s); got != want {
 				t.Errorf("public %+v, want %+v", got, want)
 			}
-			if got := decodeData(t, adminGet(t, s))["registrationState"]; got != st.name {
-				t.Errorf("admin registrationState %v, want %q", got, st.name)
+			if got := decodeData(t, adminGet(t, s))["registrationPhase"]; got != st.name {
+				t.Errorf("admin registrationPhase %v, want %q", got, st.name)
 			}
 		})
 	}
@@ -184,7 +181,7 @@ func TestAdminSettings_PatchEachPage(t *testing.T) {
 			s := apptest.NewServer(t)
 			signIn(t, s, "admin")
 			setRounds(t, s.Pool, roundColumns{Eng: true})
-			want := view{RegistrationState: "eng"}
+			want := view{RegistrationPhase: "eng"}
 			if err := json.Unmarshal([]byte(`{"`+key+`":true}`), &want); err != nil {
 				t.Fatal(err)
 			}
@@ -209,23 +206,23 @@ func TestAdminSettings_PatchUpdatesOnlySentFields(t *testing.T) {
 	setDB(t, s.Pool, "reward_page_open = true, scan_open = true")
 	before := dbUpdatedAt(t, s.Pool)
 
-	resp := s.Do(t, http.MethodPatch, "/api/v1/admin/settings", map[string]any{"registrationState": "chula", "groupRankPageOpen": true})
+	resp := s.Do(t, http.MethodPatch, "/api/v1/admin/settings", map[string]any{"registrationPhase": "chula", "groupRankPageOpen": true})
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
 	}
-	var out struct {
-		view
-		UpdatedAt time.Time `json:"updatedAt"`
+	if keys := sortedKeys(decodeData(t, resp)); !slices.Equal(keys, viewKeys) {
+		t.Errorf("keys %v, want %v", keys, viewKeys)
 	}
-	if err := json.Unmarshal(resp.Body, &out); err != nil {
+	var got view
+	if err := json.Unmarshal(resp.Body, &got); err != nil {
 		t.Fatalf("decode %s: %v", resp.Body, err)
 	}
-	want := view{RegistrationState: "chula", GroupRankPageOpen: true, RewardPageOpen: true}
-	if out.view != want {
-		t.Errorf("response %+v, want %+v", out.view, want)
+	want := view{RegistrationPhase: "chula", GroupRankPageOpen: true, RewardPageOpen: true}
+	if got != want {
+		t.Errorf("response %+v, want %+v", got, want)
 	}
-	if after := dbUpdatedAt(t, s.Pool); !out.UpdatedAt.Equal(after) || !after.After(before) {
-		t.Errorf("updatedAt %v, db updated_at %v, want the db value and later than %v", out.UpdatedAt, after, before)
+	if after := dbUpdatedAt(t, s.Pool); !after.After(before) {
+		t.Errorf("updated_at %v, want later than %v", after, before)
 	}
 	if got := publicView(t, s); got != want {
 		t.Errorf("public %+v, want %+v", got, want)
@@ -236,6 +233,37 @@ func TestAdminSettings_PatchUpdatesOnlySentFields(t *testing.T) {
 	}
 }
 
+func TestAdminSettings_PatchNullKeepsCurrentValues(t *testing.T) {
+	t.Parallel()
+	cases := map[string]map[string]any{
+		"empty":              {},
+		"all null":           {"registrationPhase": nil, "groupRankPageOpen": nil, "rewardPageOpen": nil},
+		"phase null":         {"registrationPhase": nil},
+		"page toggle null":   {"rewardPageOpen": nil},
+		"null with a change": {"registrationPhase": nil, "groupRankPageOpen": false},
+	}
+	want := view{RegistrationPhase: "chula", RewardPageOpen: true}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := apptest.NewServer(t)
+			signIn(t, s, "admin")
+			setRounds(t, s.Pool, roundColumns{Eng: true, Chula: true})
+			setDB(t, s.Pool, "reward_page_open = true")
+
+			if got := patch(t, s, body); got != want {
+				t.Errorf("response %+v, want %+v", got, want)
+			}
+			if got := dbRounds(t, s.Pool); got != (roundColumns{Eng: true, Chula: true}) {
+				t.Errorf("db round columns %+v, want eng and chula", got)
+			}
+			if got := publicView(t, s); got != want {
+				t.Errorf("public %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
 func TestAdminSettings_PatchSameValue(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
@@ -243,7 +271,7 @@ func TestAdminSettings_PatchSameValue(t *testing.T) {
 	setRounds(t, s.Pool, roundColumns{Eng: true})
 	before := dbUpdatedAt(t, s.Pool)
 
-	patch(t, s, map[string]any{"registrationState": "eng"})
+	patch(t, s, map[string]any{"registrationPhase": "eng"})
 	if got := dbRounds(t, s.Pool); got != (roundColumns{Eng: true}) {
 		t.Errorf("db round columns %+v, want eng only", got)
 	}
@@ -252,7 +280,7 @@ func TestAdminSettings_PatchSameValue(t *testing.T) {
 	}
 }
 
-func TestAdminSettings_StateControlsSignUp(t *testing.T) {
+func TestAdminSettings_PhaseControlsSignUp(t *testing.T) {
 	t.Parallel()
 	accounts := []struct {
 		name   string
@@ -268,12 +296,12 @@ func TestAdminSettings_StateControlsSignUp(t *testing.T) {
 		"chula":  {true, true, false},
 		"all":    {true, true, true},
 	}
-	for _, st := range states {
+	for _, st := range phases {
 		t.Run(st.name, func(t *testing.T) {
 			t.Parallel()
 			s := apptest.NewServer(t)
 			signIn(t, s, "admin")
-			patch(t, s, map[string]any{"registrationState": st.name})
+			patch(t, s, map[string]any{"registrationPhase": st.name})
 			for i, a := range accounts {
 				want := apptest.FrontendURL + "/login?error=REGISTRATION_CLOSED"
 				if canSignUp[st.name][i] {
@@ -287,14 +315,14 @@ func TestAdminSettings_StateControlsSignUp(t *testing.T) {
 	}
 }
 
-func TestAdminSettings_GroupRankOpensInEveryOpenState(t *testing.T) {
+func TestAdminSettings_GroupRankOpensInEveryOpenPhase(t *testing.T) {
 	t.Parallel()
-	for _, st := range states {
+	for _, st := range phases {
 		t.Run(st.name, func(t *testing.T) {
 			t.Parallel()
 			s := apptest.NewServer(t)
 			signIn(t, s, "admin")
-			patch(t, s, map[string]any{"registrationState": st.name, "groupRankPageOpen": true})
+			patch(t, s, map[string]any{"registrationPhase": st.name, "groupRankPageOpen": true})
 			resp := s.Do(t, http.MethodGet, "/api/v1/rank/groups", nil)
 			if st.name == "closed" {
 				if resp.StatusCode != http.StatusForbidden || resp.Code(t) != "RANK_CLOSED" {
@@ -313,60 +341,44 @@ func TestAdminSettings_PatchAppliesToSignUpRightAway(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
 	signIn(t, s, "admin")
-	patch(t, s, map[string]any{"registrationState": "chula"})
+	patch(t, s, map[string]any{"registrationPhase": "chula"})
 	resp := s.GoogleLogin(t, auth.Claims{Email: "someone@gmail.com", EmailVerified: true})
 	if loc := resp.Header.Get("Location"); loc != apptest.FrontendURL+"/login?error=REGISTRATION_CLOSED" {
-		t.Fatalf("chula round: google login redirected to %q", loc)
+		t.Fatalf("chula phase: google login redirected to %q", loc)
 	}
 
 	s.LoginAs(t, "admin@example.com")
-	patch(t, s, map[string]any{"registrationState": "all"})
+	patch(t, s, map[string]any{"registrationPhase": "all"})
 	startSignup(t, s, "someone@gmail.com")
 	resp = s.Do(t, http.MethodPost, "/api/v1/signup", gmailForm())
 	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("all round: status %d, body %s", resp.StatusCode, resp.Body)
+		t.Fatalf("all phase: status %d, body %s", resp.StatusCode, resp.Body)
 	}
 	if n := countUsers(t, s.Pool, "someone@gmail.com"); n != 1 {
 		t.Errorf("%d users, want 1", n)
 	}
 }
 
-func TestAdminSettings_GetFullRow(t *testing.T) {
+func TestAdminSettings_GetMatchesPublic(t *testing.T) {
 	t.Parallel()
-	boolColumns := []string{
-		"group_rank_page_open", "reward_page_open", "map_page_open", "redeem_open", "reward_eng_visible",
-		"reward_general_visible", "redemption_eng_open", "redemption_general_open", "food_ticket_open",
-		"event_entry_open", "scan_open",
+	s := apptest.NewServer(t)
+	signIn(t, s, "admin")
+	setDB(t, s.Pool, "round_eng_open = true, round_chula_open = true, group_rank_page_open = true, scan_open = true, registration_target = 5000")
+
+	resp := adminGet(t, s)
+	if keys := sortedKeys(decodeData(t, resp)); !slices.Equal(keys, viewKeys) {
+		t.Errorf("keys %v, want %v", keys, viewKeys)
 	}
-	for _, on := range boolColumns {
-		t.Run(on, func(t *testing.T) {
-			t.Parallel()
-			s := apptest.NewServer(t)
-			signIn(t, s, "admin")
-			setDB(t, s.Pool, on+` = true, round_eng_open = true, round_chula_open = true,
-				eng_inviter_points = 11, eng_invitee_points = 12,
-				other_inviter_points = 13, other_invitee_points = 14, registration_target = 5000`)
-
-			want := map[string]any{
-				"registrationState": "chula",
-				"engInviterPoints":  float64(11), "engInviteePoints": float64(12),
-				"otherInviterPoints": float64(13), "otherInviteePoints": float64(14),
-				"registrationTarget": float64(5000),
-			}
-			for _, c := range boolColumns {
-				want[camel(c)] = c == on
-			}
-
-			body := decodeData(t, adminGet(t, s))
-			updatedAt, _ := body["updatedAt"].(string)
-			delete(body, "updatedAt")
-			if !maps.Equal(body, want) {
-				t.Errorf("body %v\nwant %v", body, want)
-			}
-			if at, err := time.Parse(time.RFC3339Nano, updatedAt); err != nil || !at.Equal(dbUpdatedAt(t, s.Pool)) {
-				t.Errorf("updatedAt %q (%v), want the db updated_at %v", updatedAt, err, dbUpdatedAt(t, s.Pool))
-			}
-		})
+	var got view
+	if err := json.Unmarshal(resp.Body, &got); err != nil {
+		t.Fatalf("decode %s: %v", resp.Body, err)
+	}
+	want := view{RegistrationPhase: "chula", GroupRankPageOpen: true}
+	if got != want {
+		t.Errorf("admin %+v, want %+v", got, want)
+	}
+	if pub := publicView(t, s); pub != got {
+		t.Errorf("public %+v, admin %+v, want the same", pub, got)
 	}
 }
 
@@ -398,7 +410,7 @@ func TestOpenAPI_ListsSettings(t *testing.T) {
 		}
 	}
 	if !strings.Contains(string(resp.Body), `"enum":["closed","eng","chula","all"]`) {
-		t.Errorf("openapi does not list the registrationState values")
+		t.Errorf("openapi does not list the registrationPhase values")
 	}
 }
 
@@ -410,14 +422,6 @@ func decodeData(t *testing.T, resp *apptest.Response) map[string]any {
 	}
 	delete(body, "$schema")
 	return body
-}
-
-func camel(snake string) string {
-	parts := strings.Split(snake, "_")
-	for i := 1; i < len(parts); i++ {
-		parts[i] = strings.ToUpper(parts[i][:1]) + parts[i][1:]
-	}
-	return strings.Join(parts, "")
 }
 
 func sortedKeys(m map[string]any) []string {

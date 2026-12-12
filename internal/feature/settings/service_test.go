@@ -26,7 +26,7 @@ func TestGet_SeesChangesRightAway(t *testing.T) {
 		t.Fatalf("public before change %+v", got)
 	}
 	setDB(t, s.Pool, "reward_page_open = true, round_eng_open = true")
-	if got, want := publicView(t, s), (view{RegistrationState: "eng", RewardPageOpen: true}); got != want {
+	if got, want := publicView(t, s), (view{RegistrationPhase: "eng", RewardPageOpen: true}); got != want {
 		t.Errorf("public after change %+v, want %+v", got, want)
 	}
 }
@@ -79,7 +79,7 @@ func TestAdminSettings_MissingRow(t *testing.T) {
 		body   any
 	}{
 		{http.MethodGet, nil},
-		{http.MethodPatch, map[string]any{"registrationState": "eng"}},
+		{http.MethodPatch, map[string]any{"registrationPhase": "eng"}},
 	}
 	for _, tt := range requests {
 		t.Run(tt.method, func(t *testing.T) {
@@ -145,17 +145,17 @@ func logEntries(t *testing.T, logs *syncBuffer, msg string) []map[string]any {
 	return entries
 }
 
-func TestUpdateToggles_Logs(t *testing.T) {
+func TestUpdate_Logs(t *testing.T) {
 	logs := captureLogs(t)
 	s := apptest.NewServer(t)
 	adminID := s.SeedUser(t, "admin@example.com")
 	svc := settings.NewService(s.Pool)
-	eng, off := settings.RoundEng, false
+	eng, off := settings.PhaseEng, false
 
-	if _, err := svc.UpdateToggles(context.Background(), adminID, settings.Toggles{Round: &eng, RewardPageOpen: &off}); err != nil {
+	if _, err := svc.Update(context.Background(), adminID, settings.Patch{Phase: &eng, RewardPageOpen: &off}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.UpdateToggles(context.Background(), adminID, settings.Toggles{Round: &eng}); err != nil {
+	if _, err := svc.Update(context.Background(), adminID, settings.Patch{Phase: &eng}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -167,13 +167,13 @@ func TestUpdateToggles_Logs(t *testing.T) {
 	if first["admin_id"] != adminID.String() || first["changed"] != float64(1) {
 		t.Errorf("first log %v, want admin_id %s and changed 1", first, adminID)
 	}
-	if got, ok := first["registration_state"].(map[string]any); !ok || got["old"] != "closed" || got["new"] != "eng" {
-		t.Errorf("first log registration_state %v, want old closed new eng", first["registration_state"])
+	if got, ok := first["registration_phase"].(map[string]any); !ok || got["old"] != "closed" || got["new"] != "eng" {
+		t.Errorf("first log registration_phase %v, want old closed new eng", first["registration_phase"])
 	}
 	if _, ok := first["reward_page_open"]; ok {
 		t.Errorf("first log has reward_page_open, which did not change: %v", first)
 	}
-	if second["changed"] != float64(0) || second["registration_state"] != nil {
+	if second["changed"] != float64(0) || second["registration_phase"] != nil {
 		t.Errorf("no-op log %v, want changed 0 and no fields", second)
 	}
 	if strings.Contains(logs.String(), "admin@example.com") {
@@ -181,19 +181,19 @@ func TestUpdateToggles_Logs(t *testing.T) {
 	}
 }
 
-func TestUpdateToggles_UnknownRound(t *testing.T) {
+func TestUpdate_UnknownPhase(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
 	adminID := s.SeedUser(t, "admin@example.com")
-	bad, on := settings.Round("external"), true
+	bad, on := settings.Phase("external"), true
 
-	_, err := settings.NewService(s.Pool).UpdateToggles(context.Background(), adminID, settings.Toggles{Round: &bad, RewardPageOpen: &on})
+	_, err := settings.NewService(s.Pool).Update(context.Background(), adminID, settings.Patch{Phase: &bad, RewardPageOpen: &on})
 	if err == nil {
-		t.Fatal("unknown round accepted")
+		t.Fatal("unknown phase accepted")
 	}
 	var p *apierr.Problem
 	if errors.As(err, &p) {
-		t.Errorf("unknown round returned client error %v, want a 500: the API validates the value first", p.Code)
+		t.Errorf("unknown phase returned client error %v, want a 500: the API validates the value first", p.Code)
 	}
 	assertUnchanged(t, s.Pool)
 }
