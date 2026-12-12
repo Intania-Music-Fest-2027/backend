@@ -84,7 +84,7 @@ func Register(public, admin huma.API, svc *Service, userID func(context.Context)
 		Method:      http.MethodGet,
 		Path:        "/settings",
 		Summary:     "Read which sign-up rounds and pages are open",
-		Description: "The server caches the values for 5 seconds and clients may cache the response for 5 more, so a change can take up to about 10 seconds to show.",
+		Description: "Clients may cache the response for 5 seconds.",
 		Tags:        []string{"settings"},
 	}), func(ctx context.Context, _ *struct{}) (*publicOutput, error) {
 		row, err := svc.Get(ctx)
@@ -99,10 +99,9 @@ func Register(public, admin huma.API, svc *Service, userID func(context.Context)
 		Method:      http.MethodGet,
 		Path:        "/settings",
 		Summary:     "Read all site settings",
-		Description: "Always reads the database, never the cache, so it shows changes made on any server.",
 		Tags:        []string{"settings"},
 	}), func(ctx context.Context, _ *struct{}) (*adminOutput, error) {
-		row, err := svc.Fresh(ctx)
+		row, err := svc.Get(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -114,7 +113,7 @@ func Register(public, admin huma.API, svc *Service, userID func(context.Context)
 		Method:      http.MethodPatch,
 		Path:        "/settings",
 		Summary:     "Open or close sign-up rounds and pages",
-		Description: "Changes only the fields that are sent. GET /settings on other servers may show the old values for up to about 10 seconds.",
+		Description: "Changes only the fields that are sent. The change applies to the next request.",
 		Tags:        []string{"settings"},
 	}, apierr.BodyDocs(huma.ErrorDetail{Message: "unexpected property", Location: "body.scanOpen", Value: true})...), func(ctx context.Context, in *patchInput) (*patchOutput, error) {
 		adminID, err := userID(ctx)

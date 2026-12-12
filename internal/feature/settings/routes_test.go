@@ -112,7 +112,7 @@ func TestAdminSettings_PatchInvalidBody(t *testing.T) {
 
 func TestAdminSettings_PatchUpdatesOnlySentFields(t *testing.T) {
 	t.Parallel()
-	s := apptest.NewServer(t, apptest.WithNow(time.Now()))
+	s := apptest.NewServer(t)
 	signIn(t, s, "admin")
 	setDB(t, s.Pool, "reward_page_open = true, scan_open = true")
 	if got := publicToggles(t, s); got != (toggles{RewardPageOpen: true}) {
@@ -142,7 +142,7 @@ func TestAdminSettings_PatchUpdatesOnlySentFields(t *testing.T) {
 		t.Errorf("db %+v, want %+v", got, want)
 	}
 	if got := publicToggles(t, s); got != want {
-		t.Errorf("public right after patch %+v, want %+v (cache not invalidated)", got, want)
+		t.Errorf("public right after patch %+v, want %+v", got, want)
 	}
 }
 
@@ -180,29 +180,9 @@ func TestAdminSettings_GetFullRow(t *testing.T) {
 	}
 }
 
-func TestAdminSettings_GetSkipsCache(t *testing.T) {
-	t.Parallel()
-	s := apptest.NewServer(t, apptest.WithNow(time.Now()))
-	signIn(t, s, "admin")
-	if got := publicToggles(t, s); got != (toggles{}) {
-		t.Fatalf("public before change %+v", got)
-	}
-	setDB(t, s.Pool, "reward_page_open = true")
-	if got := publicToggles(t, s); got != (toggles{}) {
-		t.Fatalf("public within the TTL %+v, want the cached all-false values", got)
-	}
-	resp := s.Do(t, http.MethodGet, "/api/v1/admin/settings", nil)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
-	}
-	if body := decodeData(t, resp); body["rewardPageOpen"] != true {
-		t.Errorf("admin settings %s, want rewardPageOpen true from the database", resp.Body)
-	}
-}
-
 func TestAdminSettings_PatchAppliesToSignUpRightAway(t *testing.T) {
 	t.Parallel()
-	s := apptest.NewServer(t, apptest.WithNow(time.Now()))
+	s := apptest.NewServer(t)
 	signIn(t, s, "admin")
 	patch(t, s, map[string]any{"roundExternalOpen": true})
 

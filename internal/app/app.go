@@ -42,7 +42,7 @@ func New(cfg config.Config, deps Deps) http.Handler {
 	r.Use(httpx.Logger(deps.Logger))
 	r.Use(httpx.Recoverer(deps.Logger))
 	r.Use(httpx.CORS(cfg.CORSOrigins))
-	settingsSvc := settings.NewService(deps.Pool, deps.Clock)
+	settingsSvc := settings.NewService(deps.Pool)
 	authSvc := auth.NewService(deps.Pool, deps.OIDC, settingsSvc, auth.Config{SessionSecret: cfg.SessionSecret, SecureCookies: cfg.IsProd()})
 	r.Use(authSvc.SessionMiddleware)
 
