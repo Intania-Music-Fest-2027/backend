@@ -1,9 +1,14 @@
 package settings_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -96,6 +101,98 @@ func TestAdminSettings_MissingRow(t *testing.T) {
 				t.Errorf("%d site_settings rows, want the row to stay missing", n)
 			}
 		})
+	}
+}
+
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func captureLogs(t *testing.T) *syncBuffer {
+	t.Helper()
+	logs := &syncBuffer{}
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	return logs
+}
+
+func logEntries(t *testing.T, logs *syncBuffer, msg string) []map[string]any {
+	t.Helper()
+	var entries []map[string]any
+	for line := range strings.Lines(logs.String()) {
+		var e map[string]any
+		if err := json.Unmarshal([]byte(line), &e); err != nil {
+			t.Fatalf("log line %q: %v", line, err)
+		}
+		if e["msg"] == msg {
+			entries = append(entries, e)
+		}
+	}
+	return entries
+}
+
+func TestUpdateToggles_Logs(t *testing.T) {
+	logs := captureLogs(t)
+	s := apptest.NewServer(t)
+	adminID := s.SeedUser(t, "admin@example.com")
+	svc := settings.NewService(s.Pool)
+	on, off := true, false
+
+	if _, err := svc.UpdateToggles(context.Background(), adminID, settings.Toggles{RoundEngOpen: &on, RewardPageOpen: &off}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.UpdateToggles(context.Background(), adminID, settings.Toggles{RoundEngOpen: &on}); err != nil {
+		t.Fatal(err)
+	}
+
+	entries := logEntries(t, logs, "settings_updated")
+	if len(entries) != 2 {
+		t.Fatalf("%d settings_updated logs, want 2: %s", len(entries), logs)
+	}
+	first, second := entries[0], entries[1]
+	if first["admin_id"] != adminID.String() || first["changed"] != float64(1) {
+		t.Errorf("first log %v, want admin_id %s and changed 1", first, adminID)
+	}
+	if got, ok := first["round_eng_open"].(map[string]any); !ok || got["old"] != false || got["new"] != true {
+		t.Errorf("first log round_eng_open %v, want old false new true", first["round_eng_open"])
+	}
+	if _, ok := first["reward_page_open"]; ok {
+		t.Errorf("first log has reward_page_open, which did not change: %v", first)
+	}
+	if second["changed"] != float64(0) || second["round_eng_open"] != nil {
+		t.Errorf("no-op log %v, want changed 0 and no fields", second)
+	}
+	if strings.Contains(logs.String(), "admin@example.com") {
+		t.Errorf("logs contain an email: %s", logs)
+	}
+}
+
+func TestGet_MissingRowLogs(t *testing.T) {
+	logs := captureLogs(t)
+	s := apptest.NewServer(t)
+	if _, err := s.Pool.Exec(context.Background(), "DELETE FROM site_settings"); err != nil {
+		t.Fatalf("delete site_settings: %v", err)
+	}
+	if _, err := settings.NewService(s.Pool).Get(context.Background()); err == nil {
+		t.Fatal("Get with no row returned no error")
+	}
+	entries := logEntries(t, logs, "site_settings_row_missing")
+	if len(entries) != 1 || entries[0]["level"] != "ERROR" {
+		t.Errorf("site_settings_row_missing logs %v, want one at ERROR", entries)
 	}
 }
 

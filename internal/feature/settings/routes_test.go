@@ -3,8 +3,10 @@ package settings_test
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -173,26 +175,77 @@ func TestAdminSettings_PatchSameValue(t *testing.T) {
 	}
 }
 
+func TestAdminSettings_PatchOneField(t *testing.T) {
+	t.Parallel()
+	for _, key := range toggleKeys {
+		t.Run(key, func(t *testing.T) {
+			t.Parallel()
+			s := apptest.NewServer(t)
+			signIn(t, s, "admin")
+			var want toggles
+			if err := json.Unmarshal([]byte(`{"`+key+`":true}`), &want); err != nil {
+				t.Fatal(err)
+			}
+
+			resp := s.Do(t, http.MethodPatch, "/api/v1/admin/settings", map[string]any{key: true})
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
+			}
+			var out toggles
+			if err := json.Unmarshal(resp.Body, &out); err != nil {
+				t.Fatalf("decode %s: %v", resp.Body, err)
+			}
+			if out != want {
+				t.Errorf("response %+v, want %+v", out, want)
+			}
+			if got := dbToggles(t, s.Pool); got != want {
+				t.Errorf("db %+v, want %+v", got, want)
+			}
+			if got := publicToggles(t, s); got != want {
+				t.Errorf("public %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
 func TestAdminSettings_GetFullRow(t *testing.T) {
 	t.Parallel()
-	s := apptest.NewServer(t)
-	signIn(t, s, "admin")
-	setDB(t, s.Pool, "scan_open = true, registration_target = 5000")
-	resp := s.Do(t, http.MethodGet, "/api/v1/admin/settings", nil)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
+	boolColumns := []string{
+		"round_eng_open", "round_chula_open", "round_external_open", "group_rank_page_open", "reward_page_open",
+		"map_page_open", "redeem_open", "reward_eng_visible", "reward_general_visible", "redemption_eng_open",
+		"redemption_general_open", "food_ticket_open", "event_entry_open", "scan_open",
 	}
-	body := decodeData(t, resp)
-	if len(body) != 20 {
-		t.Errorf("%d keys, want 20: %v", len(body), sortedKeys(body))
-	}
-	if body["scanOpen"] != true || body["registrationTarget"] != float64(5000) || body["engInviterPoints"] != float64(2) {
-		t.Errorf("body %s", resp.Body)
-	}
-	if s, _ := body["updatedAt"].(string); s == "" {
-		t.Errorf("updatedAt missing: %s", resp.Body)
-	} else if _, err := time.Parse(time.RFC3339, s); err != nil {
-		t.Errorf("updatedAt %q: %v", s, err)
+	for _, on := range boolColumns {
+		t.Run(on, func(t *testing.T) {
+			t.Parallel()
+			s := apptest.NewServer(t)
+			signIn(t, s, "admin")
+			setDB(t, s.Pool, on+` = true, eng_inviter_points = 11, eng_invitee_points = 12,
+				other_inviter_points = 13, other_invitee_points = 14, registration_target = 5000`)
+
+			want := map[string]any{
+				"engInviterPoints": float64(11), "engInviteePoints": float64(12),
+				"otherInviterPoints": float64(13), "otherInviteePoints": float64(14),
+				"registrationTarget": float64(5000),
+			}
+			for _, c := range boolColumns {
+				want[camel(c)] = c == on
+			}
+
+			resp := s.Do(t, http.MethodGet, "/api/v1/admin/settings", nil)
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
+			}
+			body := decodeData(t, resp)
+			updatedAt, _ := body["updatedAt"].(string)
+			delete(body, "updatedAt")
+			if !maps.Equal(body, want) {
+				t.Errorf("body %v\nwant %v", body, want)
+			}
+			if at, err := time.Parse(time.RFC3339Nano, updatedAt); err != nil || !at.Equal(dbUpdatedAt(t, s.Pool)) {
+				t.Errorf("updatedAt %q (%v), want the db updated_at %v", updatedAt, err, dbUpdatedAt(t, s.Pool))
+			}
+		})
 	}
 }
 
@@ -256,6 +309,14 @@ func decodeData(t *testing.T, resp *apptest.Response) map[string]any {
 	}
 	delete(body, "$schema")
 	return body
+}
+
+func camel(snake string) string {
+	parts := strings.Split(snake, "_")
+	for i := 1; i < len(parts); i++ {
+		parts[i] = strings.ToUpper(parts[i][:1]) + parts[i][1:]
+	}
+	return strings.Join(parts, "")
 }
 
 func sortedKeys(m map[string]any) []string {
