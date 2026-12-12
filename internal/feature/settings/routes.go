@@ -18,11 +18,9 @@ const (
 )
 
 type publicView struct {
-	RoundEngOpen      bool `json:"roundEngOpen" doc:"Early-bird sign-up for Engineering students is open"`
-	RoundChulaOpen    bool `json:"roundChulaOpen" doc:"Sign-up for Chula students is open"`
-	RoundExternalOpen bool `json:"roundExternalOpen" doc:"Sign-up for staff, alumni and others is on. It works only while roundChulaOpen is also on"`
-	GroupRankPageOpen bool `json:"groupRankPageOpen" doc:"Group Rank page is open"`
-	RewardPageOpen    bool `json:"rewardPageOpen" doc:"Reward page is open"`
+	RegistrationState Round `json:"registrationState" enum:"closed,eng,chula,all" doc:"Who can sign up: closed (nobody), eng (Engineering students), chula (all Chula students), all (Chula students, Chula staff, alumni and others)"`
+	GroupRankPageOpen bool  `json:"groupRankPageOpen" doc:"Group Rank page is open"`
+	RewardPageOpen    bool  `json:"rewardPageOpen" doc:"Reward page is open"`
 }
 
 type publicOutput struct {
@@ -31,9 +29,7 @@ type publicOutput struct {
 }
 
 type adminView struct {
-	RoundEngOpen          bool      `json:"roundEngOpen" doc:"Early-bird sign-up for Engineering students is open. Editable"`
-	RoundChulaOpen        bool      `json:"roundChulaOpen" doc:"Sign-up for Chula students is open. Editable"`
-	RoundExternalOpen     bool      `json:"roundExternalOpen" doc:"Sign-up for staff, alumni and others is on. Works only while roundChulaOpen is on. Editable"`
+	RegistrationState     Round     `json:"registrationState" enum:"closed,eng,chula,all" doc:"Who can sign up: closed (nobody), eng (Engineering students), chula (all Chula students), all (Chula students, Chula staff, alumni and others). Editable"`
 	GroupRankPageOpen     bool      `json:"groupRankPageOpen" doc:"Group Rank page is open. Editable"`
 	RewardPageOpen        bool      `json:"rewardPageOpen" doc:"Reward page is open. Editable"`
 	MapPageOpen           bool      `json:"mapPageOpen" doc:"Map page is open. Read-only for now"`
@@ -59,19 +55,15 @@ type adminOutput struct {
 
 type patchInput struct {
 	Body struct {
-		RoundEngOpen      *bool `json:"roundEngOpen,omitempty" doc:"Open or close early-bird sign-up for Engineering students"`
-		RoundChulaOpen    *bool `json:"roundChulaOpen,omitempty" doc:"Open or close sign-up for Chula students"`
-		RoundExternalOpen *bool `json:"roundExternalOpen,omitempty" doc:"Open or close sign-up for staff, alumni and others"`
-		GroupRankPageOpen *bool `json:"groupRankPageOpen,omitempty" doc:"Open or close the Group Rank page"`
-		RewardPageOpen    *bool `json:"rewardPageOpen,omitempty" doc:"Open or close the Reward page"`
+		RegistrationState *Round `json:"registrationState,omitempty" enum:"closed,eng,chula,all" doc:"Set who can sign up: closed (nobody), eng (Engineering students), chula (all Chula students), all (Chula students, Chula staff, alumni and others)"`
+		GroupRankPageOpen *bool  `json:"groupRankPageOpen,omitempty" doc:"Open or close the Group Rank page"`
+		RewardPageOpen    *bool  `json:"rewardPageOpen,omitempty" doc:"Open or close the Reward page"`
 	}
 }
 
 type patchOutput struct {
 	Body struct {
-		RoundEngOpen      bool      `json:"roundEngOpen"`
-		RoundChulaOpen    bool      `json:"roundChulaOpen"`
-		RoundExternalOpen bool      `json:"roundExternalOpen"`
+		RegistrationState Round     `json:"registrationState" enum:"closed,eng,chula,all"`
 		GroupRankPageOpen bool      `json:"groupRankPageOpen"`
 		RewardPageOpen    bool      `json:"rewardPageOpen"`
 		UpdatedAt         time.Time `json:"updatedAt"`
@@ -83,7 +75,7 @@ func Register(public, admin huma.API, svc *Service, userID func(context.Context)
 		OperationID: "settings-get",
 		Method:      http.MethodGet,
 		Path:        "/settings",
-		Summary:     "Read which sign-up rounds and pages are open",
+		Summary:     "Read who can sign up and which pages are open",
 		Description: "Clients may cache the response for 5 seconds.",
 		Tags:        []string{"settings"},
 	}), func(ctx context.Context, _ *struct{}) (*publicOutput, error) {
@@ -99,6 +91,7 @@ func Register(public, admin huma.API, svc *Service, userID func(context.Context)
 		Method:      http.MethodGet,
 		Path:        "/settings",
 		Summary:     "Read all site settings",
+		Description: "Returns every site setting. Only registrationState, groupRankPageOpen and rewardPageOpen can be changed for now.",
 		Tags:        []string{"settings"},
 	}), func(ctx context.Context, _ *struct{}) (*adminOutput, error) {
 		row, err := svc.Get(ctx)
@@ -112,7 +105,7 @@ func Register(public, admin huma.API, svc *Service, userID func(context.Context)
 		OperationID: "admin-settings-update",
 		Method:      http.MethodPatch,
 		Path:        "/settings",
-		Summary:     "Open or close sign-up rounds and pages",
+		Summary:     "Set who can sign up and open or close pages",
 		Description: "Changes only the fields that are sent. The change applies to the next request.",
 		Tags:        []string{"settings"},
 	}, apierr.BodyDocs(huma.ErrorDetail{Message: "unexpected property", Location: "body.scanOpen", Value: true})...), func(ctx context.Context, in *patchInput) (*patchOutput, error) {
@@ -121,9 +114,7 @@ func Register(public, admin huma.API, svc *Service, userID func(context.Context)
 			return nil, err
 		}
 		t := Toggles{
-			RoundEngOpen:      in.Body.RoundEngOpen,
-			RoundChulaOpen:    in.Body.RoundChulaOpen,
-			RoundExternalOpen: in.Body.RoundExternalOpen,
+			Round:             in.Body.RegistrationState,
 			GroupRankPageOpen: in.Body.GroupRankPageOpen,
 			RewardPageOpen:    in.Body.RewardPageOpen,
 		}
@@ -135,9 +126,7 @@ func Register(public, admin huma.API, svc *Service, userID func(context.Context)
 			return nil, err
 		}
 		out := &patchOutput{}
-		out.Body.RoundEngOpen = row.RoundEngOpen
-		out.Body.RoundChulaOpen = row.RoundChulaOpen
-		out.Body.RoundExternalOpen = row.RoundExternalOpen
+		out.Body.RegistrationState = roundOfRow(row)
 		out.Body.GroupRankPageOpen = row.GroupRankPageOpen
 		out.Body.RewardPageOpen = row.RewardPageOpen
 		out.Body.UpdatedAt = row.UpdatedAt.Time
@@ -147,9 +136,7 @@ func Register(public, admin huma.API, svc *Service, userID func(context.Context)
 
 func toPublicView(r db.SiteSetting) publicView {
 	return publicView{
-		RoundEngOpen:      r.RoundEngOpen,
-		RoundChulaOpen:    r.RoundChulaOpen,
-		RoundExternalOpen: r.RoundExternalOpen,
+		RegistrationState: roundOfRow(r),
 		GroupRankPageOpen: r.GroupRankPageOpen,
 		RewardPageOpen:    r.RewardPageOpen,
 	}
@@ -157,9 +144,7 @@ func toPublicView(r db.SiteSetting) publicView {
 
 func toAdminView(r db.SiteSetting) adminView {
 	return adminView{
-		RoundEngOpen:          r.RoundEngOpen,
-		RoundChulaOpen:        r.RoundChulaOpen,
-		RoundExternalOpen:     r.RoundExternalOpen,
+		RegistrationState:     roundOfRow(r),
 		GroupRankPageOpen:     r.GroupRankPageOpen,
 		RewardPageOpen:        r.RewardPageOpen,
 		MapPageOpen:           r.MapPageOpen,

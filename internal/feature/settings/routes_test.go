@@ -16,15 +16,29 @@ import (
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/auth"
 )
 
-type toggles struct {
-	RoundEngOpen      bool `json:"roundEngOpen"`
-	RoundChulaOpen    bool `json:"roundChulaOpen"`
-	RoundExternalOpen bool `json:"roundExternalOpen"`
-	GroupRankPageOpen bool `json:"groupRankPageOpen"`
-	RewardPageOpen    bool `json:"rewardPageOpen"`
+type view struct {
+	RegistrationState string `json:"registrationState"`
+	GroupRankPageOpen bool   `json:"groupRankPageOpen"`
+	RewardPageOpen    bool   `json:"rewardPageOpen"`
 }
 
-var toggleKeys = []string{"groupRankPageOpen", "rewardPageOpen", "roundChulaOpen", "roundEngOpen", "roundExternalOpen"}
+type roundColumns struct {
+	Eng, Chula, External bool
+}
+
+var (
+	closedView = view{RegistrationState: "closed"}
+	viewKeys   = []string{"groupRankPageOpen", "registrationState", "rewardPageOpen"}
+	states     = []struct {
+		name string
+		cols roundColumns
+	}{
+		{"closed", roundColumns{}},
+		{"eng", roundColumns{Eng: true}},
+		{"chula", roundColumns{Eng: true, Chula: true}},
+		{"all", roundColumns{Eng: true, Chula: true, External: true}},
+	}
+)
 
 func TestSettings_PublicWithoutSession(t *testing.T) {
 	t.Parallel()
@@ -37,29 +51,52 @@ func TestSettings_PublicWithoutSession(t *testing.T) {
 		t.Errorf("Cache-Control %q", got)
 	}
 	body := decodeData(t, resp)
-	if keys := sortedKeys(body); !slices.Equal(keys, toggleKeys) {
-		t.Errorf("keys %v, want %v", keys, toggleKeys)
+	if keys := sortedKeys(body); !slices.Equal(keys, viewKeys) {
+		t.Errorf("keys %v, want %v", keys, viewKeys)
 	}
-	for k, v := range body {
-		if v != false {
-			t.Errorf("%s = %v, want false by default", k, v)
-		}
+	if got := publicView(t, s); got != closedView {
+		t.Errorf("defaults %+v, want %+v", got, closedView)
+	}
+}
+
+func TestSettings_PublicStateFollowsSignUpRules(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		cols roundColumns
+		want string
+	}{
+		{roundColumns{}, "closed"},
+		{roundColumns{Eng: true}, "eng"},
+		{roundColumns{Chula: true}, "chula"},
+		{roundColumns{Eng: true, Chula: true}, "chula"},
+		{roundColumns{Chula: true, External: true}, "all"},
+		{roundColumns{Eng: true, Chula: true, External: true}, "all"},
+		{roundColumns{External: true}, "closed"},
+		{roundColumns{Eng: true, External: true}, "eng"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.want, func(t *testing.T) {
+			t.Parallel()
+			s := apptest.NewServer(t)
+			setRounds(t, s.Pool, tt.cols)
+			if got := publicView(t, s).RegistrationState; got != tt.want {
+				t.Errorf("columns %+v: registrationState %q, want %q", tt.cols, got, tt.want)
+			}
+		})
 	}
 }
 
 func TestAdminSettings_SignedOut(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
-	requests := map[string]any{http.MethodGet: nil, http.MethodPatch: map[string]any{"roundEngOpen": true}}
+	requests := map[string]any{http.MethodGet: nil, http.MethodPatch: map[string]any{"registrationState": "all"}}
 	for method, body := range requests {
 		resp := s.Do(t, method, "/api/v1/admin/settings", body)
 		if resp.StatusCode != http.StatusUnauthorized || resp.Code(t) != "UNAUTHORIZED" {
 			t.Errorf("%s: status %d, body %s", method, resp.StatusCode, resp.Body)
 		}
 	}
-	if got := dbToggles(t, s.Pool); got != (toggles{}) {
-		t.Errorf("settings changed: %+v", got)
-	}
+	assertUnchanged(t, s.Pool)
 }
 
 func TestAdminSettings_NotAdmin(t *testing.T) {
@@ -69,16 +106,14 @@ func TestAdminSettings_NotAdmin(t *testing.T) {
 			t.Parallel()
 			s := apptest.NewServer(t)
 			signIn(t, s, role)
-			requests := map[string]any{http.MethodGet: nil, http.MethodPatch: map[string]any{"roundEngOpen": true}}
+			requests := map[string]any{http.MethodGet: nil, http.MethodPatch: map[string]any{"registrationState": "all"}}
 			for method, body := range requests {
 				resp := s.Do(t, method, "/api/v1/admin/settings", body)
 				if resp.StatusCode != http.StatusForbidden || resp.Code(t) != "FORBIDDEN" {
 					t.Errorf("%s: status %d, body %s", method, resp.StatusCode, resp.Body)
 				}
 			}
-			if got := dbToggles(t, s.Pool); got != (toggles{}) {
-				t.Errorf("settings changed: %+v", got)
-			}
+			assertUnchanged(t, s.Pool)
 		})
 	}
 }
@@ -86,11 +121,16 @@ func TestAdminSettings_NotAdmin(t *testing.T) {
 func TestAdminSettings_PatchInvalidBody(t *testing.T) {
 	t.Parallel()
 	cases := map[string]map[string]any{
-		"unknown field":            {"scanOpen": true},
-		"unknown and known fields": {"roundEngOpen": true, "scanOpen": true},
-		"empty":                    {},
-		"not a boolean":            {"roundEngOpen": "yes"},
-		"null":                     {"roundEngOpen": nil},
+		"unknown field":             {"scanOpen": true},
+		"unknown and known fields":  {"registrationState": "eng", "scanOpen": true},
+		"old round field":           {"roundEngOpen": true},
+		"empty":                     {},
+		"unknown state":             {"registrationState": "external"},
+		"state with other case":     {"registrationState": "Eng"},
+		"state not a string":        {"registrationState": true},
+		"state null":                {"registrationState": nil},
+		"page toggle not a boolean": {"groupRankPageOpen": "yes"},
+		"page toggle null":          {"rewardPageOpen": nil},
 	}
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -101,12 +141,62 @@ func TestAdminSettings_PatchInvalidBody(t *testing.T) {
 			if resp.StatusCode != http.StatusUnprocessableEntity || resp.Code(t) != "VALIDATION_FAILED" {
 				t.Errorf("status %d, body %s", resp.StatusCode, resp.Body)
 			}
-			var scanOpen bool
-			if err := s.Pool.QueryRow(context.Background(), "SELECT scan_open FROM site_settings WHERE id = 1").Scan(&scanOpen); err != nil {
-				t.Fatalf("read scan_open: %v", err)
+			assertUnchanged(t, s.Pool)
+		})
+	}
+}
+
+func TestAdminSettings_PatchEachState(t *testing.T) {
+	t.Parallel()
+	for _, st := range states {
+		t.Run(st.name, func(t *testing.T) {
+			t.Parallel()
+			s := apptest.NewServer(t)
+			signIn(t, s, "admin")
+			start := roundColumns{Eng: true, Chula: true, External: true}
+			if st.name == "all" {
+				start = roundColumns{}
 			}
-			if got := dbToggles(t, s.Pool); got != (toggles{}) || scanOpen {
-				t.Errorf("settings changed: %+v, scan_open %v", got, scanOpen)
+			setRounds(t, s.Pool, start)
+			want := view{RegistrationState: st.name}
+
+			if got := patch(t, s, map[string]any{"registrationState": st.name}); got != want {
+				t.Errorf("response %+v, want %+v", got, want)
+			}
+			if got := dbRounds(t, s.Pool); got != st.cols {
+				t.Errorf("db round columns %+v, want %+v", got, st.cols)
+			}
+			if got := publicView(t, s); got != want {
+				t.Errorf("public %+v, want %+v", got, want)
+			}
+			if got := decodeData(t, adminGet(t, s))["registrationState"]; got != st.name {
+				t.Errorf("admin registrationState %v, want %q", got, st.name)
+			}
+		})
+	}
+}
+
+func TestAdminSettings_PatchEachPage(t *testing.T) {
+	t.Parallel()
+	for _, key := range []string{"groupRankPageOpen", "rewardPageOpen"} {
+		t.Run(key, func(t *testing.T) {
+			t.Parallel()
+			s := apptest.NewServer(t)
+			signIn(t, s, "admin")
+			setRounds(t, s.Pool, roundColumns{Eng: true})
+			want := view{RegistrationState: "eng"}
+			if err := json.Unmarshal([]byte(`{"`+key+`":true}`), &want); err != nil {
+				t.Fatal(err)
+			}
+
+			if got := patch(t, s, map[string]any{key: true}); got != want {
+				t.Errorf("response %+v, want %+v", got, want)
+			}
+			if got := publicView(t, s); got != want {
+				t.Errorf("public %+v, want %+v", got, want)
+			}
+			if got := dbRounds(t, s.Pool); got != (roundColumns{Eng: true}) {
+				t.Errorf("round columns changed to %+v", got)
 			}
 		})
 	}
@@ -117,45 +207,32 @@ func TestAdminSettings_PatchUpdatesOnlySentFields(t *testing.T) {
 	s := apptest.NewServer(t)
 	signIn(t, s, "admin")
 	setDB(t, s.Pool, "reward_page_open = true, scan_open = true")
-	if got := publicToggles(t, s); got != (toggles{RewardPageOpen: true}) {
-		t.Fatalf("public before patch %+v", got)
-	}
 	before := dbUpdatedAt(t, s.Pool)
 
-	resp := s.Do(t, http.MethodPatch, "/api/v1/admin/settings", map[string]any{"roundEngOpen": true, "groupRankPageOpen": true})
+	resp := s.Do(t, http.MethodPatch, "/api/v1/admin/settings", map[string]any{"registrationState": "chula", "groupRankPageOpen": true})
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
 	}
 	var out struct {
-		toggles
+		view
 		UpdatedAt time.Time `json:"updatedAt"`
 	}
 	if err := json.Unmarshal(resp.Body, &out); err != nil {
 		t.Fatalf("decode %s: %v", resp.Body, err)
 	}
-	want := toggles{RoundEngOpen: true, GroupRankPageOpen: true, RewardPageOpen: true}
-	if out.toggles != want {
-		t.Errorf("response %+v, want %+v", out.toggles, want)
+	want := view{RegistrationState: "chula", GroupRankPageOpen: true, RewardPageOpen: true}
+	if out.view != want {
+		t.Errorf("response %+v, want %+v", out.view, want)
 	}
 	if after := dbUpdatedAt(t, s.Pool); !out.UpdatedAt.Equal(after) || !after.After(before) {
 		t.Errorf("updatedAt %v, db updated_at %v, want the db value and later than %v", out.UpdatedAt, after, before)
 	}
-	if got := dbToggles(t, s.Pool); got != want {
-		t.Errorf("db %+v, want %+v", got, want)
+	if got := publicView(t, s); got != want {
+		t.Errorf("public %+v, want %+v", got, want)
 	}
-	if got := publicToggles(t, s); got != want {
-		t.Errorf("public right after patch %+v, want %+v", got, want)
-	}
-}
-
-func TestAdminSettings_PatchCanClose(t *testing.T) {
-	t.Parallel()
-	s := apptest.NewServer(t)
-	signIn(t, s, "admin")
-	setDB(t, s.Pool, "round_chula_open = true, round_external_open = true")
-	patch(t, s, map[string]any{"roundExternalOpen": false})
-	if got, want := dbToggles(t, s.Pool), (toggles{RoundChulaOpen: true}); got != want {
-		t.Errorf("db %+v, want %+v", got, want)
+	var scanOpen bool
+	if err := s.Pool.QueryRow(context.Background(), "SELECT scan_open FROM site_settings WHERE id = 1").Scan(&scanOpen); err != nil || !scanOpen {
+		t.Errorf("scan_open %v (%v), want it left true", scanOpen, err)
 	}
 }
 
@@ -163,87 +240,70 @@ func TestAdminSettings_PatchSameValue(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
 	signIn(t, s, "admin")
-	setDB(t, s.Pool, "round_eng_open = true")
+	setRounds(t, s.Pool, roundColumns{Eng: true})
 	before := dbUpdatedAt(t, s.Pool)
 
-	patch(t, s, map[string]any{"roundEngOpen": true})
-	if got, want := dbToggles(t, s.Pool), (toggles{RoundEngOpen: true}); got != want {
-		t.Errorf("db %+v, want %+v", got, want)
+	patch(t, s, map[string]any{"registrationState": "eng"})
+	if got := dbRounds(t, s.Pool); got != (roundColumns{Eng: true}) {
+		t.Errorf("db round columns %+v, want eng only", got)
 	}
 	if after := dbUpdatedAt(t, s.Pool); !after.After(before) {
 		t.Errorf("updated_at %v, want later than %v", after, before)
 	}
 }
 
-func TestAdminSettings_PatchOneField(t *testing.T) {
+func TestAdminSettings_StateControlsSignUp(t *testing.T) {
 	t.Parallel()
-	for _, key := range toggleKeys {
-		t.Run(key, func(t *testing.T) {
+	accounts := []struct {
+		name   string
+		claims auth.Claims
+	}{
+		{"eng student", auth.Claims{Email: "6930012321@student.chula.ac.th", EmailVerified: true, HostedDomain: "student.chula.ac.th"}},
+		{"other chula student", auth.Claims{Email: "6530012322@student.chula.ac.th", EmailVerified: true, HostedDomain: "student.chula.ac.th"}},
+		{"gmail", auth.Claims{Email: "someone@gmail.com", EmailVerified: true}},
+	}
+	canSignUp := map[string][]bool{
+		"closed": {false, false, false},
+		"eng":    {true, false, false},
+		"chula":  {true, true, false},
+		"all":    {true, true, true},
+	}
+	for _, st := range states {
+		t.Run(st.name, func(t *testing.T) {
 			t.Parallel()
 			s := apptest.NewServer(t)
 			signIn(t, s, "admin")
-			var want toggles
-			if err := json.Unmarshal([]byte(`{"`+key+`":true}`), &want); err != nil {
-				t.Fatal(err)
-			}
-
-			resp := s.Do(t, http.MethodPatch, "/api/v1/admin/settings", map[string]any{key: true})
-			if resp.StatusCode != http.StatusOK {
-				t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
-			}
-			var out toggles
-			if err := json.Unmarshal(resp.Body, &out); err != nil {
-				t.Fatalf("decode %s: %v", resp.Body, err)
-			}
-			if out != want {
-				t.Errorf("response %+v, want %+v", out, want)
-			}
-			if got := dbToggles(t, s.Pool); got != want {
-				t.Errorf("db %+v, want %+v", got, want)
-			}
-			if got := publicToggles(t, s); got != want {
-				t.Errorf("public %+v, want %+v", got, want)
+			patch(t, s, map[string]any{"registrationState": st.name})
+			for i, a := range accounts {
+				want := apptest.FrontendURL + "/login?error=REGISTRATION_CLOSED"
+				if canSignUp[st.name][i] {
+					want = apptest.FrontendURL + "/register"
+				}
+				if loc := s.GoogleLogin(t, a.claims).Header.Get("Location"); loc != want {
+					t.Errorf("%s: google login redirected to %q, want %q", a.name, loc, want)
+				}
 			}
 		})
 	}
 }
 
-func TestAdminSettings_GetFullRow(t *testing.T) {
+func TestAdminSettings_GroupRankOpensInEveryOpenState(t *testing.T) {
 	t.Parallel()
-	boolColumns := []string{
-		"round_eng_open", "round_chula_open", "round_external_open", "group_rank_page_open", "reward_page_open",
-		"map_page_open", "redeem_open", "reward_eng_visible", "reward_general_visible", "redemption_eng_open",
-		"redemption_general_open", "food_ticket_open", "event_entry_open", "scan_open",
-	}
-	for _, on := range boolColumns {
-		t.Run(on, func(t *testing.T) {
+	for _, st := range states {
+		t.Run(st.name, func(t *testing.T) {
 			t.Parallel()
 			s := apptest.NewServer(t)
 			signIn(t, s, "admin")
-			setDB(t, s.Pool, on+` = true, eng_inviter_points = 11, eng_invitee_points = 12,
-				other_inviter_points = 13, other_invitee_points = 14, registration_target = 5000`)
-
-			want := map[string]any{
-				"engInviterPoints": float64(11), "engInviteePoints": float64(12),
-				"otherInviterPoints": float64(13), "otherInviteePoints": float64(14),
-				"registrationTarget": float64(5000),
+			patch(t, s, map[string]any{"registrationState": st.name, "groupRankPageOpen": true})
+			resp := s.Do(t, http.MethodGet, "/api/v1/rank/groups", nil)
+			if st.name == "closed" {
+				if resp.StatusCode != http.StatusForbidden || resp.Code(t) != "RANK_CLOSED" {
+					t.Errorf("status %d, body %s, want 403 RANK_CLOSED", resp.StatusCode, resp.Body)
+				}
+				return
 			}
-			for _, c := range boolColumns {
-				want[camel(c)] = c == on
-			}
-
-			resp := s.Do(t, http.MethodGet, "/api/v1/admin/settings", nil)
 			if resp.StatusCode != http.StatusOK {
-				t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
-			}
-			body := decodeData(t, resp)
-			updatedAt, _ := body["updatedAt"].(string)
-			delete(body, "updatedAt")
-			if !maps.Equal(body, want) {
-				t.Errorf("body %v\nwant %v", body, want)
-			}
-			if at, err := time.Parse(time.RFC3339Nano, updatedAt); err != nil || !at.Equal(dbUpdatedAt(t, s.Pool)) {
-				t.Errorf("updatedAt %q (%v), want the db updated_at %v", updatedAt, err, dbUpdatedAt(t, s.Pool))
+				t.Errorf("status %d, body %s, want 200", resp.StatusCode, resp.Body)
 			}
 		})
 	}
@@ -253,22 +313,60 @@ func TestAdminSettings_PatchAppliesToSignUpRightAway(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
 	signIn(t, s, "admin")
-	patch(t, s, map[string]any{"roundExternalOpen": true})
-
+	patch(t, s, map[string]any{"registrationState": "chula"})
 	resp := s.GoogleLogin(t, auth.Claims{Email: "someone@gmail.com", EmailVerified: true})
 	if loc := resp.Header.Get("Location"); loc != apptest.FrontendURL+"/login?error=REGISTRATION_CLOSED" {
-		t.Fatalf("external open but chula closed: google login redirected to %q", loc)
-	}
-	if n := countUsers(t, s.Pool, "someone@gmail.com"); n != 0 {
-		t.Fatalf("%d users created while closed", n)
+		t.Fatalf("chula round: google login redirected to %q", loc)
 	}
 
 	s.LoginAs(t, "admin@example.com")
-	patch(t, s, map[string]any{"roundChulaOpen": true})
+	patch(t, s, map[string]any{"registrationState": "all"})
 	startSignup(t, s, "someone@gmail.com")
 	resp = s.Do(t, http.MethodPost, "/api/v1/signup", gmailForm())
 	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("external and chula open: status %d, body %s", resp.StatusCode, resp.Body)
+		t.Fatalf("all round: status %d, body %s", resp.StatusCode, resp.Body)
+	}
+	if n := countUsers(t, s.Pool, "someone@gmail.com"); n != 1 {
+		t.Errorf("%d users, want 1", n)
+	}
+}
+
+func TestAdminSettings_GetFullRow(t *testing.T) {
+	t.Parallel()
+	boolColumns := []string{
+		"group_rank_page_open", "reward_page_open", "map_page_open", "redeem_open", "reward_eng_visible",
+		"reward_general_visible", "redemption_eng_open", "redemption_general_open", "food_ticket_open",
+		"event_entry_open", "scan_open",
+	}
+	for _, on := range boolColumns {
+		t.Run(on, func(t *testing.T) {
+			t.Parallel()
+			s := apptest.NewServer(t)
+			signIn(t, s, "admin")
+			setDB(t, s.Pool, on+` = true, round_eng_open = true, round_chula_open = true,
+				eng_inviter_points = 11, eng_invitee_points = 12,
+				other_inviter_points = 13, other_invitee_points = 14, registration_target = 5000`)
+
+			want := map[string]any{
+				"registrationState": "chula",
+				"engInviterPoints":  float64(11), "engInviteePoints": float64(12),
+				"otherInviterPoints": float64(13), "otherInviteePoints": float64(14),
+				"registrationTarget": float64(5000),
+			}
+			for _, c := range boolColumns {
+				want[camel(c)] = c == on
+			}
+
+			body := decodeData(t, adminGet(t, s))
+			updatedAt, _ := body["updatedAt"].(string)
+			delete(body, "updatedAt")
+			if !maps.Equal(body, want) {
+				t.Errorf("body %v\nwant %v", body, want)
+			}
+			if at, err := time.Parse(time.RFC3339Nano, updatedAt); err != nil || !at.Equal(dbUpdatedAt(t, s.Pool)) {
+				t.Errorf("updatedAt %q (%v), want the db updated_at %v", updatedAt, err, dbUpdatedAt(t, s.Pool))
+			}
+		})
 	}
 }
 
@@ -299,6 +397,9 @@ func TestOpenAPI_ListsSettings(t *testing.T) {
 			t.Errorf("PATCH has no %s response", status)
 		}
 	}
+	if !strings.Contains(string(resp.Body), `"enum":["closed","eng","chula","all"]`) {
+		t.Errorf("openapi does not list the registrationState values")
+	}
 }
 
 func decodeData(t *testing.T, resp *apptest.Response) map[string]any {
@@ -328,16 +429,30 @@ func sortedKeys(m map[string]any) []string {
 	return keys
 }
 
-func dbToggles(t *testing.T, pool *pgxpool.Pool) toggles {
+func dbRounds(t *testing.T, pool *pgxpool.Pool) roundColumns {
 	t.Helper()
-	var g toggles
+	var c roundColumns
+	err := pool.QueryRow(context.Background(),
+		"SELECT round_eng_open, round_chula_open, round_external_open FROM site_settings WHERE id = 1").
+		Scan(&c.Eng, &c.Chula, &c.External)
+	if err != nil {
+		t.Fatalf("read round columns: %v", err)
+	}
+	return c
+}
+
+func assertUnchanged(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	var changed bool
 	err := pool.QueryRow(context.Background(), `
-SELECT round_eng_open, round_chula_open, round_external_open, group_rank_page_open, reward_page_open
-FROM site_settings WHERE id = 1`).Scan(&g.RoundEngOpen, &g.RoundChulaOpen, &g.RoundExternalOpen, &g.GroupRankPageOpen, &g.RewardPageOpen)
+SELECT round_eng_open OR round_chula_open OR round_external_open OR group_rank_page_open OR reward_page_open OR scan_open
+FROM site_settings WHERE id = 1`).Scan(&changed)
 	if err != nil {
 		t.Fatalf("read site_settings: %v", err)
 	}
-	return g
+	if changed {
+		t.Error("settings changed")
+	}
 }
 
 func dbUpdatedAt(t *testing.T, pool *pgxpool.Pool) time.Time {
@@ -366,25 +481,49 @@ func setDB(t *testing.T, pool *pgxpool.Pool, set string) {
 	}
 }
 
-func publicToggles(t *testing.T, s *apptest.Server) toggles {
+func setRounds(t *testing.T, pool *pgxpool.Pool, c roundColumns) {
+	t.Helper()
+	_, err := pool.Exec(context.Background(),
+		"UPDATE site_settings SET round_eng_open = $1, round_chula_open = $2, round_external_open = $3 WHERE id = 1",
+		c.Eng, c.Chula, c.External)
+	if err != nil {
+		t.Fatalf("set round columns: %v", err)
+	}
+}
+
+func publicView(t *testing.T, s *apptest.Server) view {
 	t.Helper()
 	resp := s.Do(t, http.MethodGet, "/api/v1/settings", nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("public settings: status %d, body %s", resp.StatusCode, resp.Body)
 	}
-	var g toggles
-	if err := json.Unmarshal(resp.Body, &g); err != nil {
+	var v view
+	if err := json.Unmarshal(resp.Body, &v); err != nil {
 		t.Fatalf("decode %s: %v", resp.Body, err)
 	}
-	return g
+	return v
 }
 
-func patch(t *testing.T, s *apptest.Server, body map[string]any) {
+func adminGet(t *testing.T, s *apptest.Server) *apptest.Response {
+	t.Helper()
+	resp := s.Do(t, http.MethodGet, "/api/v1/admin/settings", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("admin settings: status %d, body %s", resp.StatusCode, resp.Body)
+	}
+	return resp
+}
+
+func patch(t *testing.T, s *apptest.Server, body map[string]any) view {
 	t.Helper()
 	resp := s.Do(t, http.MethodPatch, "/api/v1/admin/settings", body)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("patch %v: status %d, body %s", body, resp.StatusCode, resp.Body)
 	}
+	var v view
+	if err := json.Unmarshal(resp.Body, &v); err != nil {
+		t.Fatalf("decode %s: %v", resp.Body, err)
+	}
+	return v
 }
 
 func startSignup(t *testing.T, s *apptest.Server, email string) {

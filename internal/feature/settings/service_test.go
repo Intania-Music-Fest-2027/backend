@@ -22,12 +22,12 @@ import (
 func TestGet_SeesChangesRightAway(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
-	if got := publicToggles(t, s); got != (toggles{}) {
+	if got := publicView(t, s); got != closedView {
 		t.Fatalf("public before change %+v", got)
 	}
-	setDB(t, s.Pool, "reward_page_open = true")
-	if got := publicToggles(t, s); got != (toggles{RewardPageOpen: true}) {
-		t.Errorf("public after change %+v, want rewardPageOpen true", got)
+	setDB(t, s.Pool, "reward_page_open = true, round_eng_open = true")
+	if got, want := publicView(t, s), (view{RegistrationState: "eng", RewardPageOpen: true}); got != want {
+		t.Errorf("public after change %+v, want %+v", got, want)
 	}
 }
 
@@ -79,7 +79,7 @@ func TestAdminSettings_MissingRow(t *testing.T) {
 		body   any
 	}{
 		{http.MethodGet, nil},
-		{http.MethodPatch, map[string]any{"roundEngOpen": true}},
+		{http.MethodPatch, map[string]any{"registrationState": "eng"}},
 	}
 	for _, tt := range requests {
 		t.Run(tt.method, func(t *testing.T) {
@@ -150,12 +150,12 @@ func TestUpdateToggles_Logs(t *testing.T) {
 	s := apptest.NewServer(t)
 	adminID := s.SeedUser(t, "admin@example.com")
 	svc := settings.NewService(s.Pool)
-	on, off := true, false
+	eng, off := settings.RoundEng, false
 
-	if _, err := svc.UpdateToggles(context.Background(), adminID, settings.Toggles{RoundEngOpen: &on, RewardPageOpen: &off}); err != nil {
+	if _, err := svc.UpdateToggles(context.Background(), adminID, settings.Toggles{Round: &eng, RewardPageOpen: &off}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.UpdateToggles(context.Background(), adminID, settings.Toggles{RoundEngOpen: &on}); err != nil {
+	if _, err := svc.UpdateToggles(context.Background(), adminID, settings.Toggles{Round: &eng}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -167,18 +167,35 @@ func TestUpdateToggles_Logs(t *testing.T) {
 	if first["admin_id"] != adminID.String() || first["changed"] != float64(1) {
 		t.Errorf("first log %v, want admin_id %s and changed 1", first, adminID)
 	}
-	if got, ok := first["round_eng_open"].(map[string]any); !ok || got["old"] != false || got["new"] != true {
-		t.Errorf("first log round_eng_open %v, want old false new true", first["round_eng_open"])
+	if got, ok := first["registration_state"].(map[string]any); !ok || got["old"] != "closed" || got["new"] != "eng" {
+		t.Errorf("first log registration_state %v, want old closed new eng", first["registration_state"])
 	}
 	if _, ok := first["reward_page_open"]; ok {
 		t.Errorf("first log has reward_page_open, which did not change: %v", first)
 	}
-	if second["changed"] != float64(0) || second["round_eng_open"] != nil {
+	if second["changed"] != float64(0) || second["registration_state"] != nil {
 		t.Errorf("no-op log %v, want changed 0 and no fields", second)
 	}
 	if strings.Contains(logs.String(), "admin@example.com") {
 		t.Errorf("logs contain an email: %s", logs)
 	}
+}
+
+func TestUpdateToggles_UnknownRound(t *testing.T) {
+	t.Parallel()
+	s := apptest.NewServer(t)
+	adminID := s.SeedUser(t, "admin@example.com")
+	bad, on := settings.Round("external"), true
+
+	_, err := settings.NewService(s.Pool).UpdateToggles(context.Background(), adminID, settings.Toggles{Round: &bad, RewardPageOpen: &on})
+	if err == nil {
+		t.Fatal("unknown round accepted")
+	}
+	var p *apierr.Problem
+	if errors.As(err, &p) {
+		t.Errorf("unknown round returned client error %v, want a 500: the API validates the value first", p.Code)
+	}
+	assertUnchanged(t, s.Pool)
 }
 
 func TestGet_MissingRowLogs(t *testing.T) {

@@ -431,7 +431,17 @@ A single row (`CHECK (id = 1)`) holding every admin switch and number. The migra
 | `updated_at` | now() | Last change |
 
 **Feature toggles** (`internal/feature/settings`). Google login (for new users), sign-up, Group Rank and `GET /api/v1/settings` read the row through `settings.Service.Get` on every request, with no server-side cache, so a change applies to the next request on every server. A missing row is a 500 and logs `site_settings_row_missing` at Error; it is never created by the app. `Require(ctx, flag)` returns `403 FEATURE_CLOSED` when the flag is off (for modules that have no closed code of their own yet, for example rewards). Invite and activities read the row inside their own transaction instead, so they see the value at that moment.
-- `GET /api/v1/settings` (public) returns only `roundEngOpen`, `roundChulaOpen`, `roundExternalOpen`, `groupRankPageOpen` and `rewardPageOpen`, with `Cache-Control: public, max-age=5`.
-- `GET /api/v1/admin/settings` (admin) returns every column in camelCase plus `updatedAt`.
-- `PATCH /api/v1/admin/settings` (admin) changes only those 5 booleans, and only the ones sent. An unknown field, a non-boolean, `null` or `{}` is `422 VALIDATION_FAILED` and changes nothing. It locks the row, updates it, and logs `settings_updated` with `admin_id`, `changed` (how many fields changed) and the old and new value of each field that changed. Sending a value the field already has is allowed: `changed` is 0, but the trigger still moves `updated_at`. It returns the 5 booleans plus `updatedAt`. Clients may cache `GET /api/v1/settings` for 5 seconds, so the public view can lag by that much; the API checks never lag.
-- Sign-up keeps its own round rule and code (`403 REGISTRATION_CLOSED`, see sign-up above), and Group Rank keeps `403 RANK_CLOSED`. Both read through `Get`.
+- The API shows the 3 round columns as one `registrationState` (`settings/rules.go`). The admin picks a state and the PATCH writes the columns:
+
+  | `registrationState` | Who can sign up | `round_eng_open` | `round_chula_open` | `round_external_open` |
+  |---|---|---|---|---|
+  | `closed` | nobody | false | false | false |
+  | `eng` | Engineering students | true | false | false |
+  | `chula` | all Chula students | true | true | false |
+  | `all` | Chula students, Chula staff, alumni and others | true | true | true |
+
+  Reading uses the same order as sign-up (`auth.currentRound`): `round_chula_open` and `round_external_open` → `all`, else `round_chula_open` → `chula`, else `round_eng_open` → `eng`, else `closed`. So a row changed by SQL into another mix (for example only `round_external_open`) shows the round sign-up actually enforces. `chula` and `all` keep `round_eng_open` on, so Group Rank (which needs `round_eng_open` and `group_rank_page_open`) can open in every open state.
+- `GET /api/v1/settings` (public) returns `registrationState`, `groupRankPageOpen` and `rewardPageOpen`, with `Cache-Control: public, max-age=5`.
+- `GET /api/v1/admin/settings` (admin) returns `registrationState`, every other column in camelCase, and `updatedAt`.
+- `PATCH /api/v1/admin/settings` (admin) takes `registrationState`, `groupRankPageOpen` and `rewardPageOpen`, and changes only the ones sent. An unknown field (the old `roundEngOpen` included), a state outside the 4, a wrong type, `null` or `{}` is `422 VALIDATION_FAILED` and changes nothing. It locks the row, updates it, and logs `settings_updated` with `admin_id`, `changed` (how many fields changed) and the old and new value of each field that changed (`registration_state`, `group_rank_page_open`, `reward_page_open`). Sending a value the field already has is allowed: `changed` is 0, but the trigger still moves `updated_at`. It returns the 3 fields plus `updatedAt`. Clients may cache `GET /api/v1/settings` for 5 seconds, so the public view can lag by that much; the API checks never lag.
+- Sign-up keeps its own round rule and code (`403 REGISTRATION_CLOSED`, see sign-up above), and Group Rank keeps `403 RANK_CLOSED`. Both read the columns through `Get`.

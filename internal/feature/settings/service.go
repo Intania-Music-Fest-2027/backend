@@ -17,16 +17,17 @@ import (
 const ClosedDetail = "This feature isn't open yet."
 
 type Toggles struct {
-	RoundEngOpen      *bool
-	RoundChulaOpen    *bool
-	RoundExternalOpen *bool
+	Round             *Round
 	GroupRankPageOpen *bool
 	RewardPageOpen    *bool
 }
 
 func (t Toggles) Empty() bool {
-	return t.RoundEngOpen == nil && t.RoundChulaOpen == nil && t.RoundExternalOpen == nil &&
-		t.GroupRankPageOpen == nil && t.RewardPageOpen == nil
+	return t.Round == nil && t.GroupRankPageOpen == nil && t.RewardPageOpen == nil
+}
+
+func roundOfRow(r db.SiteSetting) Round {
+	return roundOf(roundFlags{Eng: r.RoundEngOpen, Chula: r.RoundChulaOpen, External: r.RoundExternalOpen})
 }
 
 type Service struct {
@@ -57,6 +58,15 @@ func (s *Service) Require(ctx context.Context, flag func(db.SiteSetting) bool) e
 }
 
 func (s *Service) UpdateToggles(ctx context.Context, adminID uuid.UUID, t Toggles) (db.SiteSetting, error) {
+	params := db.UpdateFeatureTogglesParams{GroupRankPageOpen: t.GroupRankPageOpen, RewardPageOpen: t.RewardPageOpen}
+	if t.Round != nil {
+		f, ok := t.Round.flags()
+		if !ok {
+			return db.SiteSetting{}, fmt.Errorf("unknown round %q", *t.Round)
+		}
+		params.RoundEngOpen, params.RoundChulaOpen, params.RoundExternalOpen = &f.Eng, &f.Chula, &f.External
+	}
+
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return db.SiteSetting{}, fmt.Errorf("begin update settings: %w", err)
@@ -68,13 +78,7 @@ func (s *Service) UpdateToggles(ctx context.Context, adminID uuid.UUID, t Toggle
 	if err != nil {
 		return db.SiteSetting{}, readError(ctx, "lock site settings", err)
 	}
-	row, err := q.UpdateFeatureToggles(ctx, db.UpdateFeatureTogglesParams{
-		RoundEngOpen:      t.RoundEngOpen,
-		RoundChulaOpen:    t.RoundChulaOpen,
-		RoundExternalOpen: t.RoundExternalOpen,
-		GroupRankPageOpen: t.GroupRankPageOpen,
-		RewardPageOpen:    t.RewardPageOpen,
-	})
+	row, err := q.UpdateFeatureToggles(ctx, params)
 	if err != nil {
 		return db.SiteSetting{}, fmt.Errorf("update feature toggles: %w", err)
 	}
@@ -97,17 +101,17 @@ func readError(ctx context.Context, op string, err error) error {
 }
 
 func changes(old, cur db.SiteSetting) []any {
+	var attrs []any
+	if o, c := roundOfRow(old), roundOfRow(cur); o != c {
+		attrs = append(attrs, slog.Group("registration_state", "old", string(o), "new", string(c)))
+	}
 	fields := []struct {
 		name     string
 		old, cur bool
 	}{
-		{"round_eng_open", old.RoundEngOpen, cur.RoundEngOpen},
-		{"round_chula_open", old.RoundChulaOpen, cur.RoundChulaOpen},
-		{"round_external_open", old.RoundExternalOpen, cur.RoundExternalOpen},
 		{"group_rank_page_open", old.GroupRankPageOpen, cur.GroupRankPageOpen},
 		{"reward_page_open", old.RewardPageOpen, cur.RewardPageOpen},
 	}
-	var attrs []any
 	for _, f := range fields {
 		if f.old != f.cur {
 			attrs = append(attrs, slog.Group(f.name, "old", f.old, "new", f.cur))
