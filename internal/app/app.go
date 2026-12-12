@@ -42,7 +42,8 @@ func New(cfg config.Config, deps Deps) http.Handler {
 	r.Use(httpx.Logger(deps.Logger))
 	r.Use(httpx.Recoverer(deps.Logger))
 	r.Use(httpx.CORS(cfg.CORSOrigins))
-	authSvc := auth.NewService(deps.Pool, deps.OIDC, auth.Config{SessionSecret: cfg.SessionSecret, SecureCookies: cfg.IsProd()})
+	settingsSvc := settings.NewService(deps.Pool, deps.Clock)
+	authSvc := auth.NewService(deps.Pool, deps.OIDC, settingsSvc, auth.Config{SessionSecret: cfg.SessionSecret, SecureCookies: cfg.IsProd()})
 	r.Use(authSvc.SessionMiddleware)
 
 	r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
@@ -54,7 +55,7 @@ func New(cfg config.Config, deps Deps) http.Handler {
 
 	api := humachi.New(r, apiConfig(cfg))
 	api.OpenAPI().Components.SecuritySchemes = auth.SecuritySchemes()
-	registerRoutes(cfg, api, deps, authSvc)
+	registerRoutes(cfg, api, deps, authSvc, settingsSvc)
 	auth.CheckAccess(api)
 
 	return r
@@ -71,14 +72,13 @@ func apiConfig(cfg config.Config) huma.Config {
 	return c
 }
 
-func registerRoutes(cfg config.Config, api huma.API, deps Deps, authSvc *auth.Service) {
+func registerRoutes(cfg config.Config, api huma.API, deps Deps, authSvc *auth.Service, settingsSvc *settings.Service) {
 	root := authSvc.Group(api, auth.LevelNone)
 	public := authSvc.Group(api, auth.LevelNone, "/api/v1")
 	user := authSvc.Group(api, auth.LevelUser, "/api/v1")
 	pending := authSvc.Group(api, auth.LevelPending, "/api/v1")
 	admin := authSvc.Group(api, auth.LevelAdmin, "/api/v1/admin")
 
-	settingsSvc := settings.NewService(deps.Pool, deps.Clock)
 	inviteSvc := invite.NewService(deps.Pool, cfg.FrontendURL)
 
 	registerHealth(root, deps.Pool)

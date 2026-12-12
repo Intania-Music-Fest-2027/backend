@@ -1,10 +1,14 @@
 package auth_test
 
 import (
+	"context"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
+	"slices"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Intania-Music-Fest-2027/backend/internal/apptest"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/auth"
@@ -143,6 +147,7 @@ func TestCallback_DatabaseDown(t *testing.T) {
 func TestCallback_NewUserGoesToSignup(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
+	openRounds(t, s, "round_eng_open")
 	resp := s.GoogleLogin(t, auth.Claims{
 		Email:         "6930012321@student.chula.ac.th",
 		EmailVerified: true,
@@ -154,6 +159,33 @@ func TestCallback_NewUserGoesToSignup(t *testing.T) {
 	}
 	if me := s.Do(t, http.MethodGet, "/api/v1/me", nil); me.StatusCode != http.StatusUnauthorized {
 		t.Errorf("GET /me status %d, want 401 before sign-up", me.StatusCode)
+	}
+	assertSignupEvents(t, s, "student to_form")
+}
+
+func TestCallback_NewUserWhoseRoundIsClosed(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		claims    auth.Claims
+		open      []string
+		wantEvent string
+	}{
+		{"eng student while registration is closed", auth.Claims{Email: "6930012321@student.chula.ac.th", EmailVerified: true, HostedDomain: "student.chula.ac.th"}, nil, "student closed"},
+		{"chula staff account in the chula round", auth.Claims{Email: "someone@chula.ac.th", EmailVerified: true, HostedDomain: "chula.ac.th"}, []string{"round_eng_open", "round_chula_open"}, "staff closed"},
+		{"gmail in the chula round", verified("someone@gmail.com"), []string{"round_eng_open", "round_chula_open"}, "external closed"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := apptest.NewServer(t)
+			openRounds(t, s, tt.open...)
+			resp := s.GoogleLogin(t, tt.claims)
+			assertRedirect(t, resp, apptest.FrontendURL+"/login?error=REGISTRATION_CLOSED")
+			assertNoCookie(t, resp, "imf_signup")
+			assertNoCookie(t, resp, "imf_session")
+			assertSignupEvents(t, s, tt.wantEvent)
+		})
 	}
 }
 
@@ -169,6 +201,7 @@ func TestCallback_KnownUserSignsIn(t *testing.T) {
 	if me := s.Do(t, http.MethodGet, "/api/v1/me", nil); me.StatusCode != http.StatusOK {
 		t.Errorf("GET /me status %d, body %s", me.StatusCode, me.Body)
 	}
+	assertSignupEvents(t, s)
 }
 
 func TestSession_TamperedCookieIsIgnored(t *testing.T) {
@@ -246,4 +279,30 @@ func resetCookies(t *testing.T, s *apptest.Server) {
 		t.Fatal(err)
 	}
 	s.Client.Jar = jar
+}
+
+func openRounds(t *testing.T, s *apptest.Server, columns ...string) {
+	t.Helper()
+	for _, c := range columns {
+		if _, err := s.Pool.Exec(context.Background(), "UPDATE site_settings SET "+c+" = true WHERE id = 1"); err != nil {
+			t.Fatalf("open %s: %v", c, err)
+		}
+	}
+}
+
+func assertSignupEvents(t *testing.T, s *apptest.Server, want ...string) {
+	t.Helper()
+	rows, err := s.Pool.Query(context.Background(), `
+SELECT account_kind::text || ' ' || outcome::text
+FROM signup_events ORDER BY id`)
+	if err != nil {
+		t.Fatalf("read signup events: %v", err)
+	}
+	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatalf("read signup events: %v", err)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("signup events %q, want %q", got, want)
+	}
 }

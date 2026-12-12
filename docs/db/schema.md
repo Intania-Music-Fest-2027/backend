@@ -152,12 +152,19 @@ erDiagram
         int registration_target
         timestamptz updated_at
     }
+
+    signup_events {
+        uuid id PK
+        account_kind account_kind
+        signup_outcome outcome
+        timestamptz created_at
+    }
 ```
 
 ## Conventions
 
 - **`id`:** UUIDv7, default `uuidv7()`. Exceptions: `site_settings` (always `1`) and `attendance` (no id; PK is `(user_id, kind)`).
-- **`created_at`:** when the row was created. On event tables (`scans`, `redeems`, `redemptions`, `attendance`) that is the moment the event happened.
+- **`created_at`:** when the row was created. On event tables (`scans`, `redeems`, `redemptions`, `attendance`, `signup_events`) that is the moment the event happened.
 - **`created_by`:** the user who caused the row. For example: the staff member who scanned or confirmed a redemption, or the admin who adjusted points. NULL if done by the system or by the user themselves, or if that account was deleted.
 - **`updated_at`:** only on tables that get edited (`users`, `site_settings`). The database sets it with a `BEFORE UPDATE` trigger, so the app never writes it.
 - **`points`:** always a points amount. What it means depends on the table (earned per use, cost, or amount charged).
@@ -175,6 +182,8 @@ erDiagram
 | `point_source` | `inviter` · `invitee` · `redeem` · `scan` · `redemption` · `admin` (see [point_transactions](#point_transactions)) |
 | `reward_category` | `eng_exclusive` Engineering-only · `general` everyone |
 | `attendance_kind` | `food_ticket` food ticket pickup · `event_entry` event entry |
+| `account_kind` | the Google account, from its email: `student` `@student.chula.ac.th` · `staff` `@chula.ac.th` · `external` anything else |
+| `signup_outcome` | `closed` turned away at login, round not open · `to_form` sent to the sign-up form · `signed_up` submitted the form (see [signup_events](#signup_events)) |
 
 ## Tables
 
@@ -381,6 +390,17 @@ Food-ticket pickup and event entry. One of each per user, with no points.
 
 **PK** `(user_id, kind)` blocks a second scan of the same kind.
 **Indexes:** `(kind, created_at)`
+
+### signup_events
+
+One row per step of a new user's sign-up, for stats only (for example: how many tried before their round opened, how many reached the form but never signed up). It counts attempts, not people: a person who logs in twice before signing up leaves two `to_form` rows. No link to `users` and no personal data. Rows are written after the step succeeds, and a failed write is logged and does not stop the login or sign-up. Known users logging in leave no row, and users added by hand have no `signed_up` row.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | uuid PK | |
+| `account_kind` | account_kind | Kind of Google account |
+| `outcome` | signup_outcome | What happened |
+| `created_at` | timestamptz | When it happened |
 
 ### site_settings
 

@@ -32,3 +32,17 @@ func (q *Queries) GetUserRole(ctx context.Context, id uuid.UUID) (Role, error) {
 	err := row.Scan(&role)
 	return role, err
 }
+
+const insertSignupEvent = `-- name: InsertSignupEvent :exec
+INSERT INTO signup_events (account_kind, outcome) VALUES ($1, $2)
+`
+
+type InsertSignupEventParams struct {
+	AccountKind AccountKind
+	Outcome     SignupOutcome
+}
+
+func (q *Queries) InsertSignupEvent(ctx context.Context, arg InsertSignupEventParams) error {
+	_, err := q.db.Exec(ctx, insertSignupEvent, arg.AccountKind, arg.Outcome)
+	return err
+}

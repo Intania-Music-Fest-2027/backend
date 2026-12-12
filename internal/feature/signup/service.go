@@ -83,7 +83,7 @@ func (s *Service) SignUp(ctx context.Context, email string, in Input) (db.User, 
 	if err != nil {
 		return db.User{}, err
 	}
-	dec, err := Decide(id, OpenRounds{Eng: site.RoundEngOpen, Chula: site.RoundChulaOpen, External: site.RoundExternalOpen}, in.Form)
+	dec, err := Decide(id, auth.OpenRounds{Eng: site.RoundEngOpen, Chula: site.RoundChulaOpen, External: site.RoundExternalOpen}, in.Form)
 	if err != nil {
 		return db.User{}, err
 	}
@@ -158,5 +158,6 @@ func (s *Service) SignUp(ctx context.Context, email string, in Input) (db.User, 
 		return db.User{}, fmt.Errorf("commit sign-up: %w", err)
 	}
 	slog.InfoContext(ctx, "signup", attrs...)
+	auth.RecordSignupEvent(ctx, db.New(s.pool), id, db.SignupOutcomeSignedUp)
 	return u, nil
 }

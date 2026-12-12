@@ -18,7 +18,7 @@ import (
 func newAPI(t *testing.T) (huma.API, *auth.Service) {
 	t.Helper()
 	apierr.Install()
-	svc := auth.NewService(nil, nil, auth.Config{SessionSecret: "test-session-secret-at-least-32-bytes"})
+	svc := auth.NewService(nil, nil, nil, auth.Config{SessionSecret: "test-session-secret-at-least-32-bytes"})
 	return humachi.New(chi.NewRouter(), huma.DefaultConfig("test", "1")), svc
 }
 
