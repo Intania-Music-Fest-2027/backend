@@ -157,6 +157,22 @@ func TestAdminSettings_PatchCanClose(t *testing.T) {
 	}
 }
 
+func TestAdminSettings_PatchSameValue(t *testing.T) {
+	t.Parallel()
+	s := apptest.NewServer(t)
+	signIn(t, s, "admin")
+	setDB(t, s.Pool, "round_eng_open = true")
+	before := dbUpdatedAt(t, s.Pool)
+
+	patch(t, s, map[string]any{"roundEngOpen": true})
+	if got, want := dbToggles(t, s.Pool), (toggles{RoundEngOpen: true}); got != want {
+		t.Errorf("db %+v, want %+v", got, want)
+	}
+	if after := dbUpdatedAt(t, s.Pool); !after.After(before) {
+		t.Errorf("updated_at %v, want later than %v", after, before)
+	}
+}
+
 func TestAdminSettings_GetFullRow(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)

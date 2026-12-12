@@ -66,3 +66,52 @@ func TestGet_MissingRow(t *testing.T) {
 		t.Errorf("public settings status %d, want 500", resp.StatusCode)
 	}
 }
+
+func TestAdminSettings_MissingRow(t *testing.T) {
+	t.Parallel()
+	requests := []struct {
+		method string
+		body   any
+	}{
+		{http.MethodGet, nil},
+		{http.MethodPatch, map[string]any{"roundEngOpen": true}},
+	}
+	for _, tt := range requests {
+		t.Run(tt.method, func(t *testing.T) {
+			t.Parallel()
+			s := apptest.NewServer(t)
+			signIn(t, s, "admin")
+			if _, err := s.Pool.Exec(context.Background(), "DELETE FROM site_settings"); err != nil {
+				t.Fatalf("delete site_settings: %v", err)
+			}
+			resp := s.Do(t, tt.method, "/api/v1/admin/settings", tt.body)
+			if resp.StatusCode != http.StatusInternalServerError || resp.Code(t) != "INTERNAL_ERROR" {
+				t.Errorf("status %d, body %s", resp.StatusCode, resp.Body)
+			}
+			var n int
+			if err := s.Pool.QueryRow(context.Background(), "SELECT count(*) FROM site_settings").Scan(&n); err != nil {
+				t.Fatalf("count site_settings: %v", err)
+			}
+			if n != 0 {
+				t.Errorf("%d site_settings rows, want the row to stay missing", n)
+			}
+		})
+	}
+}
+
+func TestRequire_ReadError(t *testing.T) {
+	t.Parallel()
+	s := apptest.NewServer(t)
+	svc := settings.NewService(s.Pool)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	err := svc.Require(ctx, func(db.SiteSetting) bool { return false })
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err %v, want the wrapped read error", err)
+	}
+	var p *apierr.Problem
+	if errors.As(err, &p) {
+		t.Errorf("read error became client error %v, want a 500", p.Code)
+	}
+}
