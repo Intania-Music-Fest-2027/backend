@@ -71,30 +71,29 @@ func TestAdminSettings_PatchAllInvitePointsWithToggle(t *testing.T) {
 
 func TestAdminSettings_PatchInvitePointsNullKeepsValues(t *testing.T) {
 	t.Parallel()
-	cases := map[string]map[string]any{
-		"left out":         {"rewardPageOpen": true},
-		"null":             {"invitePoints": nil},
-		"empty object":     {"invitePoints": map[string]any{}},
-		"all keys null":    {"invitePoints": map[string]any{"engInviter": nil, "engInvitee": nil, "otherInviter": nil, "otherInvitee": nil}},
-		"null with change": {"invitePoints": map[string]any{"engInviter": nil, "otherInvitee": 9}},
-	}
 	start := rates{EngInviter: 7, EngInvitee: 6, OtherInviter: 5, OtherInvitee: 4}
-	for name, body := range cases {
+	cases := map[string]struct {
+		body map[string]any
+		want rates
+	}{
+		"left out":         {map[string]any{"rewardPageOpen": true}, start},
+		"null":             {map[string]any{"invitePoints": nil}, start},
+		"empty object":     {map[string]any{"invitePoints": map[string]any{}}, start},
+		"all keys null":    {map[string]any{"invitePoints": map[string]any{"engInviter": nil, "engInvitee": nil, "otherInviter": nil, "otherInvitee": nil}}, start},
+		"null with change": {map[string]any{"invitePoints": map[string]any{"engInviter": nil, "otherInvitee": 9}}, rates{EngInviter: 7, EngInvitee: 6, OtherInviter: 5, OtherInvitee: 9}},
+	}
+	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s := apptest.NewServer(t)
 			signIn(t, s, "admin")
 			setDB(t, s.Pool, "eng_inviter_points = 7, eng_invitee_points = 6, other_inviter_points = 5, other_invitee_points = 4")
 
-			want := start
-			if name == "null with change" {
-				want.OtherInvitee = 9
+			if got := patchRates(t, s, tc.body); got != tc.want {
+				t.Errorf("response %+v, want %+v", got, tc.want)
 			}
-			if got := patchRates(t, s, body); got != want {
-				t.Errorf("response %+v, want %+v", got, want)
-			}
-			if got := dbRates(t, s.Pool); got != want {
-				t.Errorf("db %+v, want %+v", got, want)
+			if got := dbRates(t, s.Pool); got != tc.want {
+				t.Errorf("db %+v, want %+v", got, tc.want)
 			}
 		})
 	}

@@ -418,7 +418,7 @@ A single row (`CHECK (id = 1)`) holding every admin switch and number. The migra
 | `eng_inviter_points` | 2 | Points to the inviter when the inviter is an `eng_student` |
 | `eng_invitee_points` | 2 | Points to the invitee when the inviter is an `eng_student` |
 | `other_inviter_points` | 1 | Points to the inviter otherwise |
-| `other_invitee_points` | 1 | Points to the invitee otherwise. Admins set all 4 invite points through `PATCH /api/v1/admin/settings` (`invitePoints`, see below) |
+| `other_invitee_points` | 1 | Points to the invitee otherwise. |
 | `redeem_open` | false | Users can type admin codes (after sign-up) |
 | `reward_eng_visible` | false | `eng_exclusive` rewards visible |
 | `reward_general_visible` | false | `general` rewards visible |
@@ -429,6 +429,8 @@ A single row (`CHECK (id = 1)`) holding every admin switch and number. The migra
 | `scan_open` | false | Staff can scan at activities |
 | `registration_target` | 12000 | Sign-up target. Returned as `target` by `GET /api/v1/admin/dashboard` |
 | `updated_at` | now() | Last change |
+
+Admins set the 4 `*_points` columns through `PATCH /api/v1/admin/settings` (`invitePoints`, see below).
 
 **Feature toggles** (`internal/feature/settings`). Google login (for new users), sign-up, Group Rank and `GET /api/v1/settings` read the row through `settings.Service.Get` on every request, with no server-side cache, so a change applies to the next request on every server. A missing row is a 500 and logs `site_settings_row_missing` at Error; it is never created by the app. `Require(ctx, flag)` returns `403 FEATURE_CLOSED` when the flag is off (for modules that have no closed code of their own yet, for example rewards). Invite and activities read the row inside their own transaction instead, so they see the value at that moment.
 - **Registration phase.** The API never shows the 3 round columns. It shows one `registrationPhase`, made from them by `settings.PhaseOf` (`settings/rules.go`). The admin picks a phase and the PATCH writes all 3 columns (`settings.Rounds`). Each phase includes the ones before it:
