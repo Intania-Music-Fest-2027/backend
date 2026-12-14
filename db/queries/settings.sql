@@ -1,2 +1,15 @@
 -- name: GetSiteSettings :one
 SELECT * FROM site_settings WHERE id = 1;
+
+-- name: LockSiteSettings :one
+SELECT * FROM site_settings WHERE id = 1 FOR UPDATE;
+
+-- name: UpdateSiteSettings :one
+UPDATE site_settings SET
+    round_eng_open = COALESCE(sqlc.narg('round_eng_open'), round_eng_open),
+    round_chula_open = COALESCE(sqlc.narg('round_chula_open'), round_chula_open),
+    round_external_open = COALESCE(sqlc.narg('round_external_open'), round_external_open),
+    group_rank_page_open = COALESCE(sqlc.narg('group_rank_page_open'), group_rank_page_open),
+    reward_page_open = COALESCE(sqlc.narg('reward_page_open'), reward_page_open)
+WHERE id = 1
+RETURNING *;

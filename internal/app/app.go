@@ -92,6 +92,7 @@ func registerRoutes(cfg config.Config, api huma.API, deps Deps, authSvc *auth.Se
 	signup.Register(pending, signup.NewService(deps.Pool, settingsSvc, inviteSvc), authSvc)
 
 	invite.Register(public, inviteSvc)
+	settings.Register(public, admin, settingsSvc, auth.UserID)
 
 	dashboard.Register(admin, dashboard.NewService(deps.Pool))
 }
