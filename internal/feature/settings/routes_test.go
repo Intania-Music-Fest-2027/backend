@@ -21,14 +21,22 @@ type view struct {
 	RewardPageOpen    bool   `json:"rewardPageOpen"`
 }
 
+type rates struct {
+	EngInviter   int32 `json:"engInviter"`
+	EngInvitee   int32 `json:"engInvitee"`
+	OtherInviter int32 `json:"otherInviter"`
+	OtherInvitee int32 `json:"otherInvitee"`
+}
+
 type roundColumns struct {
 	Eng, Chula, External bool
 }
 
 var (
-	closedView = view{RegistrationPhase: "closed"}
-	viewKeys   = []string{"groupRankPageOpen", "registrationPhase", "rewardPageOpen"}
-	phases     = []struct {
+	closedView   = view{RegistrationPhase: "closed"}
+	viewKeys     = []string{"groupRankPageOpen", "invitePoints", "registrationPhase", "rewardPageOpen"}
+	defaultRates = rates{EngInviter: 2, EngInvitee: 2, OtherInviter: 1, OtherInvitee: 1}
+	phases       = []struct {
 		name string
 		cols roundColumns
 	}{
@@ -128,6 +136,13 @@ func TestAdminSettings_PatchInvalidBody(t *testing.T) {
 		"phase with other case":     {"registrationPhase": "Eng"},
 		"phase not a string":        {"registrationPhase": true},
 		"page toggle not a boolean": {"groupRankPageOpen": "yes"},
+		"negative invite points":    {"invitePoints": map[string]any{"engInvitee": -1}},
+		"invite points over int32":  {"invitePoints": map[string]any{"otherInviter": 2147483648}},
+		"invite points a fraction":  {"invitePoints": map[string]any{"engInviter": 1.5}},
+		"invite points a string":    {"invitePoints": map[string]any{"engInviter": "3"}},
+		"invite points not object":  {"invitePoints": 3},
+		"unknown invite points key": {"invitePoints": map[string]any{"inviter": 3}},
+		"bad points with a change":  {"rewardPageOpen": true, "invitePoints": map[string]any{"engInviter": 5, "engInvitee": -1}},
 	}
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -380,6 +395,14 @@ func TestAdminSettings_GetMatchesPublic(t *testing.T) {
 	if pub := publicView(t, s); pub != got {
 		t.Errorf("public %+v, admin %+v, want the same", pub, got)
 	}
+	setDB(t, s.Pool, "eng_inviter_points = 7, eng_invitee_points = 6, other_inviter_points = 5, other_invitee_points = 0")
+	wantRates := rates{EngInviter: 7, EngInvitee: 6, OtherInviter: 5}
+	if got := ratesOf(t, adminGet(t, s)); got != wantRates {
+		t.Errorf("admin invitePoints %+v, want %+v", got, wantRates)
+	}
+	if got := publicRates(t, s); got != wantRates {
+		t.Errorf("public invitePoints %+v, want %+v", got, wantRates)
+	}
 }
 
 func TestOpenAPI_ListsSettings(t *testing.T) {
@@ -411,6 +434,11 @@ func TestOpenAPI_ListsSettings(t *testing.T) {
 	}
 	if !strings.Contains(string(resp.Body), `"enum":["closed","eng","chula","all"]`) {
 		t.Errorf("openapi does not list the registrationPhase values")
+	}
+	for _, key := range []string{`"invitePoints"`, `"engInviter"`, `"otherInvitee"`} {
+		if !strings.Contains(string(resp.Body), key) {
+			t.Errorf("openapi does not list %s", key)
+		}
 	}
 }
 
@@ -450,6 +478,7 @@ func assertUnchanged(t *testing.T, pool *pgxpool.Pool) {
 	var changed bool
 	err := pool.QueryRow(context.Background(), `
 SELECT round_eng_open OR round_chula_open OR round_external_open OR group_rank_page_open OR reward_page_open OR scan_open
+    OR (eng_inviter_points, eng_invitee_points, other_inviter_points, other_invitee_points) <> (2, 2, 1, 1)
 FROM site_settings WHERE id = 1`).Scan(&changed)
 	if err != nil {
 		t.Fatalf("read site_settings: %v", err)
@@ -552,4 +581,48 @@ func countUsers(t *testing.T, pool *pgxpool.Pool, email string) int {
 		t.Fatalf("count users: %v", err)
 	}
 	return n
+}
+
+func ratesOf(t *testing.T, resp *apptest.Response) rates {
+	t.Helper()
+	var body struct {
+		InvitePoints *rates `json:"invitePoints"`
+	}
+	if err := json.Unmarshal(resp.Body, &body); err != nil {
+		t.Fatalf("decode %s: %v", resp.Body, err)
+	}
+	if body.InvitePoints == nil {
+		t.Fatalf("no invitePoints in %s", resp.Body)
+	}
+	return *body.InvitePoints
+}
+
+func publicRates(t *testing.T, s *apptest.Server) rates {
+	t.Helper()
+	resp := s.Do(t, http.MethodGet, "/api/v1/settings", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("public settings: status %d, body %s", resp.StatusCode, resp.Body)
+	}
+	return ratesOf(t, resp)
+}
+
+func patchRates(t *testing.T, s *apptest.Server, body map[string]any) rates {
+	t.Helper()
+	resp := s.Do(t, http.MethodPatch, "/api/v1/admin/settings", body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("patch %v: status %d, body %s", body, resp.StatusCode, resp.Body)
+	}
+	return ratesOf(t, resp)
+}
+
+func dbRates(t *testing.T, pool *pgxpool.Pool) rates {
+	t.Helper()
+	var r rates
+	err := pool.QueryRow(context.Background(),
+		"SELECT eng_inviter_points, eng_invitee_points, other_inviter_points, other_invitee_points FROM site_settings WHERE id = 1").
+		Scan(&r.EngInviter, &r.EngInvitee, &r.OtherInviter, &r.OtherInvitee)
+	if err != nil {
+		t.Fatalf("read invite points: %v", err)
+	}
+	return r
 }

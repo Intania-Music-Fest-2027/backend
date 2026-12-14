@@ -17,9 +17,13 @@ import (
 const ClosedDetail = "This feature isn't open yet."
 
 type Patch struct {
-	Phase             *Phase
-	GroupRankPageOpen *bool
-	RewardPageOpen    *bool
+	Phase              *Phase
+	GroupRankPageOpen  *bool
+	RewardPageOpen     *bool
+	EngInviterPoints   *int32
+	EngInviteePoints   *int32
+	OtherInviterPoints *int32
+	OtherInviteePoints *int32
 }
 
 func PhaseOfRow(row db.SiteSetting) Phase {
@@ -55,8 +59,12 @@ func (s *Service) Require(ctx context.Context, flag func(db.SiteSetting) bool) e
 
 func (s *Service) Update(ctx context.Context, adminID uuid.UUID, p Patch) (db.SiteSetting, error) {
 	params := db.UpdateSiteSettingsParams{
-		GroupRankPageOpen: p.GroupRankPageOpen,
-		RewardPageOpen:    p.RewardPageOpen,
+		GroupRankPageOpen:  p.GroupRankPageOpen,
+		RewardPageOpen:     p.RewardPageOpen,
+		EngInviterPoints:   p.EngInviterPoints,
+		EngInviteePoints:   p.EngInviteePoints,
+		OtherInviterPoints: p.OtherInviterPoints,
+		OtherInviteePoints: p.OtherInviteePoints,
 	}
 	if p.Phase != nil {
 		eng, chula, external := Rounds(*p.Phase)
@@ -112,6 +120,20 @@ func changes(old, cur db.SiteSetting) []any {
 		{"reward_page_open", old.RewardPageOpen, cur.RewardPageOpen},
 	}
 	for _, f := range fields {
+		if f.old != f.cur {
+			attrs = append(attrs, slog.Group(f.name, "old", f.old, "new", f.cur))
+		}
+	}
+	points := []struct {
+		name     string
+		old, cur int32
+	}{
+		{"eng_inviter_points", old.EngInviterPoints, cur.EngInviterPoints},
+		{"eng_invitee_points", old.EngInviteePoints, cur.EngInviteePoints},
+		{"other_inviter_points", old.OtherInviterPoints, cur.OtherInviterPoints},
+		{"other_invitee_points", old.OtherInviteePoints, cur.OtherInviteePoints},
+	}
+	for _, f := range points {
 		if f.old != f.cur {
 			attrs = append(attrs, slog.Group(f.name, "old", f.old, "new", f.cur))
 		}
