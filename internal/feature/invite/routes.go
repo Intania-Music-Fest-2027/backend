@@ -6,6 +6,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/Intania-Music-Fest-2027/backend/internal/feature/auth"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/apierr"
 )
 
@@ -20,8 +21,18 @@ type previewOutput struct {
 	}
 }
 
-// TODO: register GET /me/invite (Service.Summary) when the auth module exists
-func Register(public huma.API, svc *Service) {
+type summaryOutput struct {
+	Body struct {
+		InviteCode      string  `json:"inviteCode" example:"38KHWR" doc:"The signed-in user's own invite code"`
+		InviteLink      string  `json:"inviteLink" doc:"Sign-up link with the invite code, for sharing"`
+		InvitedCount    int64   `json:"invitedCount" doc:"How many users signed up with this user's code"`
+		InvitePoints    int64   `json:"invitePoints" doc:"Points this user earned from friends who used the code. Does not include the bonus for using someone else's code"`
+		Invited         bool    `json:"invited" doc:"True when this user signed up with someone else's code"`
+		InviterNickname *string `json:"inviterNickname,omitempty" doc:"Nickname of the user who invited this user. Missing when not invited or the inviter has no nickname"`
+	}
+}
+
+func Register(public, user huma.API, svc *Service) {
 	huma.Register(public, apierr.WithErrors(huma.Operation{
 		OperationID: "invite-preview",
 		Method:      http.MethodGet,
@@ -37,6 +48,30 @@ func Register(public huma.API, svc *Service) {
 		out := &previewOutput{}
 		out.Body.Valid = p.Valid
 		out.Body.InviterNickname = p.InviterNickname
+		return out, nil
+	})
+	huma.Register(user, apierr.WithErrors(huma.Operation{
+		OperationID: "invite-summary",
+		Method:      http.MethodGet,
+		Path:        "/me/invite",
+		Summary:     "Get the signed-in user's invite code and invite stats",
+		Tags:        []string{"invite"},
+	}), func(ctx context.Context, _ *struct{}) (*summaryOutput, error) {
+		userID, err := auth.UserID(ctx)
+		if err != nil {
+			return nil, err
+		}
+		sum, err := svc.Summary(ctx, userID)
+		if err != nil {
+			return nil, err
+		}
+		out := &summaryOutput{}
+		out.Body.InviteCode = sum.InviteCode
+		out.Body.InviteLink = sum.InviteLink
+		out.Body.InvitedCount = sum.InvitedCount
+		out.Body.InvitePoints = sum.InvitePoints
+		out.Body.Invited = sum.Invited
+		out.Body.InviterNickname = sum.InviterNickname
 		return out, nil
 	})
 }

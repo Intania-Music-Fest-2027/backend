@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Intania-Music-Fest-2027/backend/internal/db"
+	"github.com/Intania-Music-Fest-2027/backend/internal/feature/auth"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/points"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/apierr"
 )
@@ -146,7 +147,7 @@ func (s *Service) Preview(ctx context.Context, rawCode string) (Preview, error) 
 func (s *Service) Summary(ctx context.Context, userID uuid.UUID) (Summary, error) {
 	row, err := db.New(s.pool).GetInviteSummary(ctx, userID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return Summary{}, apierr.New(apierr.CodeNotRegistered, "The user has not signed up.")
+		return Summary{}, apierr.New(apierr.CodeUnauthorized, auth.AccountGoneDetail)
 	}
 	if err != nil {
 		return Summary{}, fmt.Errorf("get invite summary: %w", err)
