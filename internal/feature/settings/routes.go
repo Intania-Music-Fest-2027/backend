@@ -17,9 +17,24 @@ const (
 )
 
 type settingsBody struct {
-	RegistrationPhase Phase `json:"registrationPhase" enum:"closed,eng,chula,all" doc:"Who can sign up: closed (nobody), eng (Engineering students), chula (adds all Chula students), all (adds staff, alumni and outside accounts). Each phase includes the ones before it"`
-	GroupRankPageOpen bool  `json:"groupRankPageOpen" doc:"Group rank page switch. The page is open only when this is true and registrationPhase is not closed"`
-	RewardPageOpen    bool  `json:"rewardPageOpen" doc:"Reward page is open"`
+	RegistrationPhase Phase        `json:"registrationPhase" enum:"closed,eng,chula,all" doc:"Who can sign up: closed (nobody), eng (Engineering students), chula (adds all Chula students), all (adds staff, alumni and outside accounts). Each phase includes the ones before it"`
+	GroupRankPageOpen bool         `json:"groupRankPageOpen" doc:"Group rank page switch. The page is open only when this is true and registrationPhase is not closed"`
+	RewardPageOpen    bool         `json:"rewardPageOpen" doc:"Reward page is open"`
+	InvitePoints      invitePoints `json:"invitePoints" doc:"Points each side gets when a new user signs up with an invite code. A change applies only to invites made after it"`
+}
+
+type invitePoints struct {
+	EngInviter   int32 `json:"engInviter" doc:"Points to the inviter when the inviter is an Engineering student"`
+	EngInvitee   int32 `json:"engInvitee" doc:"Points to the new user when the inviter is an Engineering student"`
+	OtherInviter int32 `json:"otherInviter" doc:"Points to the inviter when the inviter is anyone else"`
+	OtherInvitee int32 `json:"otherInvitee" doc:"Points to the new user when the inviter is anyone else"`
+}
+
+type invitePointsPatch struct {
+	EngInviter   *int32 `json:"engInviter,omitempty" minimum:"0" maximum:"2147483647" doc:"Leave out or send null to keep the current value"`
+	EngInvitee   *int32 `json:"engInvitee,omitempty" minimum:"0" maximum:"2147483647" doc:"Leave out or send null to keep the current value"`
+	OtherInviter *int32 `json:"otherInviter,omitempty" minimum:"0" maximum:"2147483647" doc:"Leave out or send null to keep the current value"`
+	OtherInvitee *int32 `json:"otherInvitee,omitempty" minimum:"0" maximum:"2147483647" doc:"Leave out or send null to keep the current value"`
 }
 
 type publicSettingsOutput struct {
@@ -33,9 +48,10 @@ type settingsOutput struct {
 
 type updateSettingsInput struct {
 	Body struct {
-		RegistrationPhase *Phase `json:"registrationPhase,omitempty" enum:"closed,eng,chula,all" doc:"Leave out or send null to keep the current phase"`
-		GroupRankPageOpen *bool  `json:"groupRankPageOpen,omitempty" doc:"Leave out or send null to keep the current value"`
-		RewardPageOpen    *bool  `json:"rewardPageOpen,omitempty" doc:"Leave out or send null to keep the current value"`
+		RegistrationPhase *Phase             `json:"registrationPhase,omitempty" enum:"closed,eng,chula,all" doc:"Leave out or send null to keep the current phase"`
+		GroupRankPageOpen *bool              `json:"groupRankPageOpen,omitempty" doc:"Leave out or send null to keep the current value"`
+		RewardPageOpen    *bool              `json:"rewardPageOpen,omitempty" doc:"Leave out or send null to keep the current value"`
+		InvitePoints      *invitePointsPatch `json:"invitePoints,omitempty" doc:"Leave out or send null to keep all invite points. Inside it, send only the values to change"`
 	}
 }
 
@@ -82,11 +98,16 @@ func Register(public, admin huma.API, svc *Service, userID func(context.Context)
 		if err != nil {
 			return nil, err
 		}
-		row, err := svc.Update(ctx, adminID, Patch{
+		p := Patch{
 			Phase:             in.Body.RegistrationPhase,
 			GroupRankPageOpen: in.Body.GroupRankPageOpen,
 			RewardPageOpen:    in.Body.RewardPageOpen,
-		})
+		}
+		if ip := in.Body.InvitePoints; ip != nil {
+			p.EngInviterPoints, p.EngInviteePoints = ip.EngInviter, ip.EngInvitee
+			p.OtherInviterPoints, p.OtherInviteePoints = ip.OtherInviter, ip.OtherInvitee
+		}
+		row, err := svc.Update(ctx, adminID, p)
 		if err != nil {
 			return nil, err
 		}
@@ -99,5 +120,11 @@ func toSettingsBody(row db.SiteSetting) settingsBody {
 		RegistrationPhase: PhaseOfRow(row),
 		GroupRankPageOpen: row.GroupRankPageOpen,
 		RewardPageOpen:    row.RewardPageOpen,
+		InvitePoints: invitePoints{
+			EngInviter:   row.EngInviterPoints,
+			EngInvitee:   row.EngInviteePoints,
+			OtherInviter: row.OtherInviterPoints,
+			OtherInvitee: row.OtherInviteePoints,
+		},
 	}
 }

@@ -151,8 +151,9 @@ func TestUpdate_Logs(t *testing.T) {
 	adminID := s.SeedUser(t, "admin@example.com")
 	svc := settings.NewService(s.Pool)
 	eng, off := settings.PhaseEng, false
+	five, sameEng := int32(5), int32(2)
 
-	if _, err := svc.Update(context.Background(), adminID, settings.Patch{Phase: &eng, RewardPageOpen: &off}); err != nil {
+	if _, err := svc.Update(context.Background(), adminID, settings.Patch{Phase: &eng, RewardPageOpen: &off, OtherInviteePoints: &five, EngInviterPoints: &sameEng}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.Update(context.Background(), adminID, settings.Patch{Phase: &eng}); err != nil {
@@ -164,8 +165,14 @@ func TestUpdate_Logs(t *testing.T) {
 		t.Fatalf("%d settings_updated logs, want 2: %s", len(entries), logs)
 	}
 	first, second := entries[0], entries[1]
-	if first["admin_id"] != adminID.String() || first["changed"] != float64(1) {
-		t.Errorf("first log %v, want admin_id %s and changed 1", first, adminID)
+	if first["admin_id"] != adminID.String() || first["changed"] != float64(2) {
+		t.Errorf("first log %v, want admin_id %s and changed 2", first, adminID)
+	}
+	if got, ok := first["other_invitee_points"].(map[string]any); !ok || got["old"] != float64(1) || got["new"] != float64(5) {
+		t.Errorf("first log other_invitee_points %v, want old 1 new 5", first["other_invitee_points"])
+	}
+	if _, ok := first["eng_inviter_points"]; ok {
+		t.Errorf("first log has eng_inviter_points, which did not change: %v", first)
 	}
 	if got, ok := first["registration_phase"].(map[string]any); !ok || got["old"] != "closed" || got["new"] != "eng" {
 		t.Errorf("first log registration_phase %v, want old closed new eng", first["registration_phase"])
