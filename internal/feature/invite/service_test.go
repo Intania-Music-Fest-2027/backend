@@ -359,11 +359,11 @@ func TestSummary_InvitedWithFriends(t *testing.T) {
 	}
 }
 
-func TestSummary_NotRegistered(t *testing.T) {
+func TestSummary_AccountGone(t *testing.T) {
 	t.Parallel()
 	svc, _ := newService(t)
 	_, err := svc.Summary(context.Background(), uuid.New())
-	wantCode(t, err, apierr.CodeNotRegistered)
+	wantCode(t, err, apierr.CodeUnauthorized)
 }
 
 func newService(t *testing.T) (*invite.Service, *pgxpool.Pool) {

@@ -11,6 +11,42 @@ import (
 	"github.com/google/uuid"
 )
 
+const getPointsSummary = `-- name: GetPointsSummary :one
+SELECT COALESCE(sum(pt.amount), 0)::bigint AS total,
+       COALESCE(sum(pt.amount) FILTER (WHERE pt.source = 'inviter'), 0)::bigint AS invite,
+       COALESCE(sum(pt.amount) FILTER (WHERE pt.source = 'invitee'), 0)::bigint AS invitee,
+       COALESCE(sum(pt.amount) FILTER (WHERE pt.source = 'redeem'), 0)::bigint AS redeem,
+       COALESCE(sum(pt.amount) FILTER (WHERE pt.source = 'scan'), 0)::bigint AS activity,
+       (SELECT count(*) FROM users c WHERE c.invited_by = u.id) AS invited_count
+FROM users u
+LEFT JOIN point_transactions pt ON pt.user_id = u.id
+WHERE u.id = $1
+GROUP BY u.id
+`
+
+type GetPointsSummaryRow struct {
+	Total        int64
+	Invite       int64
+	Invitee      int64
+	Redeem       int64
+	Activity     int64
+	InvitedCount int64
+}
+
+func (q *Queries) GetPointsSummary(ctx context.Context, userID uuid.UUID) (GetPointsSummaryRow, error) {
+	row := q.db.QueryRow(ctx, getPointsSummary, userID)
+	var i GetPointsSummaryRow
+	err := row.Scan(
+		&i.Total,
+		&i.Invite,
+		&i.Invitee,
+		&i.Redeem,
+		&i.Activity,
+		&i.InvitedCount,
+	)
+	return i, err
+}
+
 const insertPointTransaction = `-- name: InsertPointTransaction :one
 INSERT INTO point_transactions (user_id, amount, source, ref_id, reason, created_by)
 VALUES ($1, $2, $3, $4, $5, $6)
