@@ -109,10 +109,12 @@ One project, one region (`asia-southeast1`). All of this is created by hand in t
   - Staging needs a real `SESSION_SECRET` and every other value too. With `APP_ENV=dev` the app does not check them. It falls back to a public dev secret and to localhost, and it starts without any error.
   - `DATABASE_URL` in Cloud Run uses the Cloud SQL socket: `postgres://USER:PASS@/DB?host=/cloudsql/CONNECTION_NAME`.
   - `DATABASE_URL` in the GitHub environment (for Migrate) uses the proxy: `postgres://USER:PASS@127.0.0.1:5432/DB?sslmode=disable`. Migrate fails if `DB` is not `imf_staging` (staging) or `imf_prod` (production).
-  - Each service also needs `DATABASE_URL`, `SESSION_SECRET` (at least 32 characters, for example `openssl rand -base64 48`), `FRONTEND_URL`, `CORS_ORIGINS` and the `GOOGLE_*` values (see `.env.example`). `FRONTEND_URL` and the Google values are required in prod.
+  - Each service also needs `DATABASE_URL`, `SESSION_SECRET` (at least 32 characters, for example `openssl rand -base64 48`), `FRONTEND_URL` and the `GOOGLE_*` values (see `.env.example`). `FRONTEND_URL` and the Google values are required in prod.
   - The container listens on port 8080, the Cloud Run default. Do not change the port in the console.
   - After the first deploy, traffic is pinned to a revision. When you edit config in the Cloud Run console, keep "Serve this revision immediately" ticked. If you untick it, the new revision gets no traffic.
   - Changing `SESSION_SECRET` signs everyone out.
+  - Allowed origins are fixed in code, so there is no `CORS_ORIGINS` variable. If a service still has it, remove it in the Cloud Run console. See [Allowed origins](architecture.md#allowed-origins).
+  - Staging sets `GOOGLE_REDIRECT_URL` to an `https` URL, so its cookies are `Secure` with `SameSite=None`. Staging accepts requests from `localhost` and from subdomains of `intaniamusicfest.intania.org`. From `localhost` against staging, login works in Chrome. Safari and Firefox block or partition third-party cookies, so login fails there. Production keeps `SameSite=Lax`.
 
 ## Shared instance warning
 

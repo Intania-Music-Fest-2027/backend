@@ -85,6 +85,6 @@ func (s *Service) clearCookie(name, path string) http.Cookie {
 		MaxAge:   -1,
 		HttpOnly: true,
 		Secure:   s.secure,
-		SameSite: http.SameSiteLaxMode,
+		SameSite: s.sameSite,
 	}
 }

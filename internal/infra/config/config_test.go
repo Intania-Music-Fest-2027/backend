@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 
@@ -13,7 +14,7 @@ func TestLoadFrom_Defaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if cfg.Env != "dev" || cfg.Port != 8080 || len(cfg.CORSOrigins) != 0 || cfg.IsProd() || cfg.FrontendURL != "http://localhost:3000" {
+	if cfg.Env != "dev" || cfg.Port != 8080 || cfg.IsProd() || cfg.FrontendURL != "http://localhost:3000" {
 		t.Errorf("wrong defaults: %+v", cfg)
 	}
 }
@@ -112,6 +113,32 @@ func TestLoadFrom_ShortSessionSecret(t *testing.T) {
 	_, err := config.LoadFrom(env(map[string]string{"DATABASE_URL": "postgres://x", "SESSION_SECRET": "short"}))
 	if err == nil || !strings.Contains(err.Error(), "SESSION_SECRET") {
 		t.Errorf("want an error naming SESSION_SECRET, got %v", err)
+	}
+}
+
+func TestConfig_CookiePolicy(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name         string
+		cfg          config.Config
+		wantSameSite http.SameSite
+		wantSecure   bool
+	}{
+		{"prod", config.Config{Env: config.EnvProd, GoogleRedirectURL: "https://api.example/v1/auth/callback/google"}, http.SameSiteLaxMode, true},
+		{"prod with http redirect", config.Config{Env: config.EnvProd, GoogleRedirectURL: "http://localhost:8080/v1/auth/callback/google"}, http.SameSiteLaxMode, true},
+		{"dev with https redirect", config.Config{Env: config.EnvDev, GoogleRedirectURL: "https://api-staging.example/v1/auth/callback/google"}, http.SameSiteNoneMode, true},
+		{"dev with http redirect", config.Config{Env: config.EnvDev, GoogleRedirectURL: "http://localhost:8080/v1/auth/callback/google"}, http.SameSiteLaxMode, false},
+		{"dev with no redirect", config.Config{Env: config.EnvDev}, http.SameSiteLaxMode, false},
+		{"dev with an unparseable redirect", config.Config{Env: config.EnvDev, GoogleRedirectURL: "://bad"}, http.SameSiteLaxMode, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			sameSite, secure := tc.cfg.CookiePolicy()
+			if sameSite != tc.wantSameSite || secure != tc.wantSecure {
+				t.Errorf("CookiePolicy() = (%v, %v), want (%v, %v)", sameSite, secure, tc.wantSameSite, tc.wantSecure)
+			}
+		})
 	}
 }
 
