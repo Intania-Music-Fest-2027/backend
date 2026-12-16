@@ -59,7 +59,28 @@ Module `auth`. Google sign-in (OpenID Connect) is the only login.
 2. Google redirects to `GET /v1/auth/callback/google`. The backend checks the state, exchanges the code, and verifies the ID token. The account kind comes from the verified email, never from the button: `@student.chula.ac.th` is a student (faculty and class year from the student id), `@chula.ac.th` is a Chula staff account, anything else is external. Students get their user type from the student id; everyone else picks it on the sign-up form. A Chula email must come with the matching `hd` claim.
 3. A known user gets the `imf_session` cookie (7 days) and goes to `FRONTEND_URL/`. A new user whose round is open (the same rule as `POST /v1/signup`, `auth.SignUpRound`) gets the `imf_signup` cookie (30 minutes, holds the verified email) and goes to `FRONTEND_URL/register`. That page reads `GET /v1/signup/prefill` (email, student id, faculty, class year, and the user type to fix or pre-select) and posts the form to `POST /v1/signup` (see `users` in [db/schema.md](db/schema.md)). The form may carry `inviterCode` (the `ref` from an invite link); it is applied in the same transaction as the new user. Sign-up sets the session cookie and clears `imf_signup`. A new user whose round is not open gets no cookie and goes to `FRONTEND_URL/login?error=REGISTRATION_CLOSED`. Each step of a new user (`closed`, `to_form`, `signed_up`) adds a row to `signup_events` with `auth.RecordSignupEvent`, for stats (see [db/schema.md](db/schema.md#signup_events)). A failure goes to `FRONTEND_URL/login?error=CODE` (`LOGIN_FAILED`, `STUDENT_ID_INVALID` or `REGISTRATION_CLOSED`).
 
-- Cookies are HMAC-signed with `SESSION_SECRET`, `HttpOnly`, `SameSite=Lax`, and `Secure` in prod. Each cookie kind is signed with its own purpose, so one kind can't be used as another.
+- Cookies are HMAC-signed with `SESSION_SECRET` and `HttpOnly`. Each cookie kind is signed with its own purpose, so one kind can't be used as another.
+- `SameSite` and `Secure` come from `Config.CookiePolicy()` (`internal/infra/config`), and `app.New` passes them to `auth.Config`. All three cookies, and their clear cookies, use the same values:
+
+  | `APP_ENV` | Scheme of `GOOGLE_REDIRECT_URL` | `SameSite` | `Secure` |
+  |---|---|---|---|
+  | `prod` | any | `Lax` | yes |
+  | `dev` | `https` (staging) | `None` | yes |
+  | `dev` | `http` or unset (local) | `Lax` | no |
+
+  A dev backend on https is called from another site (localhost, or a preview subdomain), so its cookies need `SameSite=None; Secure`. A browser that blocks or partitions third-party cookies (Safari, Firefox) breaks login from localhost against staging. Chrome works.
+
+## Allowed origins
+
+The allowed origins are fixed in code (`httpx.OriginAllowed` in `internal/infra/httpx`). There is no env variable.
+
+| `APP_ENV` | Allowed origins |
+|---|---|
+| `prod` | `https://intaniamusicfest.intania.org` |
+| `dev` | the prod origin, `http://localhost:<port>`, and `https://<one label>.intaniamusicfest.intania.org` |
+
+- CORS (`httpx.CORS`, go-chi/cors) uses `OriginAllowed` through `AllowOriginFunc`, with credentials allowed. A disallowed origin gets no `Access-Control-Allow-Origin` header.
+- `httpx.OriginCheck` runs right after CORS. For `POST`, `PUT`, `PATCH` and `DELETE`, a request that has an `Origin` header that is not allowed (including the literal `null`) gets 403 `FORBIDDEN`, and the handler does not run. A request with no `Origin` header (curl, server-to-server, tests) passes. `GET`, `HEAD` and `OPTIONS` are not checked.
 - The session holds only the user id. Read the role from the database when you need it.
 - Sessions are not stored, so logout only clears the cookie. A copied cookie stays valid until it expires.
 - `auth.Service.SessionMiddleware` (chi) reads the cookies on every request and puts the user id and the pending email in the context. It never rejects a request. Handlers read them with `auth.UserID(ctx)` and `auth.PendingEmail(ctx)` when they need the data. They do not use them as the access check.

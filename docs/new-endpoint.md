@@ -26,7 +26,8 @@ Why no repository interface: sqlc already gives a typed, tested data layer, and 
 
 ```
 HTTP request
-  → chi router + middleware (logger, recoverer, CORS)          internal/app, internal/infra/httpx
+  → chi router + middleware (logger, recoverer, CORS, origin    internal/app, internal/infra/httpx
+    check: 403 for a POST, PUT, PATCH or DELETE with a bad Origin)
   → operation middleware: access level, 401 or 403 if denied    internal/feature/auth/access.go
   → Huma: decode JSON, validate input tags, 422 if invalid      routes.go (input struct)
   → handler: call the service, return its result or error       routes.go

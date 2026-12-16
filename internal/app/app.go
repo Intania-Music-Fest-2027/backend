@@ -42,9 +42,11 @@ func New(cfg config.Config, deps Deps) http.Handler {
 	r := chi.NewRouter()
 	r.Use(httpx.Logger(deps.Logger))
 	r.Use(httpx.Recoverer(deps.Logger))
-	r.Use(httpx.CORS(cfg.CORSOrigins))
+	r.Use(httpx.CORS(cfg.IsProd()))
+	r.Use(httpx.OriginCheck(cfg.IsProd()))
 	settingsSvc := settings.NewService(deps.Pool)
-	authSvc := auth.NewService(deps.Pool, deps.OIDC, settingsSvc, auth.Config{SessionSecret: cfg.SessionSecret, SecureCookies: cfg.IsProd()})
+	sameSite, secure := cfg.CookiePolicy()
+	authSvc := auth.NewService(deps.Pool, deps.OIDC, settingsSvc, auth.Config{SessionSecret: cfg.SessionSecret, SameSite: sameSite, Secure: secure})
 	r.Use(authSvc.SessionMiddleware)
 
 	r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
