@@ -216,6 +216,13 @@ Everyone who has signed up, including staff and admins. A row is created only wh
 
 **Invite flow** (`internal/feature/invite`). Codes are generated from `23456789ABCDEFGHJKMNPQRSTUVWXYZ` (no look-alikes). Input is trimmed and upper-cased, then must be 6 chars `0-9A-Z`. Applying a code runs in one transaction: lock the invitee row (`FOR NO KEY UPDATE`, which does not block the foreign-key checks of other invites), reject `ALREADY_INVITED` (409) / `INVITE_NOT_FOUND` (404) / `SELF_INVITE` (400), read the rates from `site_settings` at that moment, set `invited_by` only while it is NULL, then write one `inviter` row and one `invitee` row in `point_transactions` (`created_by` NULL). A rate of 0 writes no row, because `amount <> 0`. `eng_granted` is never touched. `GET /api/v1/invite/{code}` (public) returns 200 `{ valid, inviterNickname }` for known and unknown codes alike, so it can't be used to find which codes exist. `GET /api/v1/me/invite` (signed in) returns the user's `inviteCode`, `inviteLink`, `invitedCount`, `invitePoints`, `invited` and `inviterNickname`, or 401 `UNAUTHORIZED` if the user row is gone (like `GET /api/v1/me`). Its `invitePoints` is the sum of the user's `inviter` rows only (points for friends they invited, not their own sign-up bonus).
 
+**Inviter rank** (`GET /api/v1/admin/invite/rank`, admin only, same 401 and 403 as the dashboard). Ranks users by `invitedCount`: how many users have `invited_by` = them.
+- Lists every user with at least one invitee, of any role. Unlike the dashboard, staff and admins are included.
+- `invitedCount` is counted from `users`, so it drops when an invitee is deleted. `invitePoints` (the sum of the user's `inviter` rows, like `GET /api/v1/me/invite`) does not.
+- Users with the same count share a rank (SQL `rank()`: 1, 2, 2, 4). Within a rank, more `invitePoints` come first, then the older account.
+- Each row has `rank`, `userId`, `firstName`, `lastName`, `nickname`, `studentId`, `year`, `faculty`, `engGroup`, `userType`, `invitedCount` and `invitePoints`.
+- Pages: `limit` (1–200, default 50) and `offset` (default 0). `total` counts the listed users across all pages. The count and the page are read in one read-only `REPEATABLE READ` transaction.
+
 **Sign-up** (`POST /api/v1/signup`, `internal/feature/signup`) creates the row. It needs the sign-up cookie from Google sign-in and `pdpaConsent: true`.
 - `email`, `student_id`, `year` and `faculty` come from the verified Google account, not the form.
 - `user_type`: `eng_student` or `chula_student` for `@student.chula.ac.th` (by faculty). Any other account picks `chula_staff`, `chula_alumni` or `other` on the form; `GET /api/v1/signup/prefill` tells the form to pre-select `chula_staff` for `@chula.ac.th`.

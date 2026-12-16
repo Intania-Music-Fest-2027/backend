@@ -92,7 +92,7 @@ func registerRoutes(cfg config.Config, api huma.API, deps Deps, authSvc *auth.Se
 
 	signup.Register(pending, signup.NewService(deps.Pool, settingsSvc, inviteSvc), authSvc)
 
-	invite.Register(public, user, inviteSvc)
+	invite.Register(public, user, admin, inviteSvc)
 	points.Register(user, points.NewService(deps.Pool), auth.UserID)
 	settings.Register(public, admin, settingsSvc, auth.UserID)
 
