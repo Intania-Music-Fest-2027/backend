@@ -267,7 +267,7 @@ The points ledger. One row per point change; a user's balance is `SUM(amount)`. 
 | `amount` | integer | Signed; never 0. The amount at the time, not recalculated later |
 | `source` | point_source | Where the points came from (below) |
 | `ref_id` | uuid | The row that caused it; which table depends on `source`. No FK, so it may point to a deleted user |
-| `reason` | text | Why an admin adjusted points. Required when `source = admin` |
+| `reason` | text | A note on the change: the admin's note for `admin` (required), the activity name at scan time for `scan`, NULL for `inviter` and `invitee`. Users see it in their point history |
 | `created_by` | uuid FK → users | Who did it (staff / admin). **on delete: set null** |
 | `created_at` | timestamptz | |
 
@@ -280,7 +280,7 @@ The points ledger. One row per point change; a user's balance is `SUM(amount)`. 
 | `redemption` | − | `redemptions.id` |
 | `admin` | ± | NULL |
 
-`GET /api/v1/me/points` (signed in, `internal/feature/points`) returns the user's `total` (the balance, every source) and the sums for `invite` (`inviter`), `invitee`, `redeem` and `activity` (`scan`), plus `invitedCount` (users with `invited_by` = this user). `total` also counts `redemption` and `admin` rows, so it is not always the sum of the other fields. 401 `UNAUTHORIZED` if the user row is gone, like `GET /api/v1/me`.
+`GET /api/v1/me/points` (signed in, `internal/feature/points`) returns the user's `total` (the balance, every source) and the sums for `invite` (`inviter`), `invitee`, `redeem` and `activity` (`scan`), plus `invitedCount` (users with `invited_by` = this user). `total` also counts `redemption` and `admin` rows, so it is not always the sum of the other fields. 401 `UNAUTHORIZED` if the user row is gone, like `GET /api/v1/me`. `GET /api/v1/me/points/history` returns every row of the user (`id`, `amount`, `source`, `reason`, `createdAt`), newest first, with the same 401. `reason` is returned as stored, so admin notes are shown to the user word for word.
 
 **Constraints:** `amount <> 0` · `source <> 'admin' OR reason IS NOT NULL`
 **Indexes:** `(user_id, created_at)` · `(source, ref_id)`

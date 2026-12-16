@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const getPointsSummary = `-- name: GetPointsSummary :one
@@ -74,4 +75,56 @@ func (q *Queries) InsertPointTransaction(ctx context.Context, arg InsertPointTra
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const listPointTransactions = `-- name: ListPointTransactions :many
+SELECT id, amount, source, reason, created_at
+FROM point_transactions
+WHERE user_id = $1
+ORDER BY created_at DESC, id DESC
+`
+
+type ListPointTransactionsRow struct {
+	ID        uuid.UUID
+	Amount    int32
+	Source    PointSource
+	Reason    *string
+	CreatedAt pgtype.Timestamptz
+}
+
+func (q *Queries) ListPointTransactions(ctx context.Context, userID uuid.UUID) ([]ListPointTransactionsRow, error) {
+	rows, err := q.db.Query(ctx, listPointTransactions, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPointTransactionsRow
+	for rows.Next() {
+		var i ListPointTransactionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Amount,
+			&i.Source,
+			&i.Reason,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const pointsUserExists = `-- name: PointsUserExists :one
+SELECT EXISTS (SELECT 1 FROM users WHERE id = $1)
+`
+
+func (q *Queries) PointsUserExists(ctx context.Context, userID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, pointsUserExists, userID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
