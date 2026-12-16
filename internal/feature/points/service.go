@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -48,4 +49,40 @@ func (s *Service) Summary(ctx context.Context, userID uuid.UUID) (Summary, error
 		Activity:     row.Activity,
 		InvitedCount: row.InvitedCount,
 	}, nil
+}
+
+type Transaction struct {
+	ID        uuid.UUID
+	Amount    int32
+	Source    string
+	Reason    *string
+	CreatedAt time.Time
+}
+
+func (s *Service) History(ctx context.Context, userID uuid.UUID) ([]Transaction, error) {
+	q := db.New(s.pool)
+	rows, err := q.ListPointTransactions(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("list point transactions: %w", err)
+	}
+	if len(rows) == 0 {
+		exists, err := q.PointsUserExists(ctx, userID)
+		if err != nil {
+			return nil, fmt.Errorf("check user: %w", err)
+		}
+		if !exists {
+			return nil, apierr.New(apierr.CodeUnauthorized, AccountGoneDetail)
+		}
+	}
+	out := make([]Transaction, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, Transaction{
+			ID:        r.ID,
+			Amount:    r.Amount,
+			Source:    string(r.Source),
+			Reason:    r.Reason,
+			CreatedAt: r.CreatedAt.Time,
+		})
+	}
+	return out, nil
 }
