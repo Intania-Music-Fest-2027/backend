@@ -13,10 +13,10 @@ import (
 )
 
 const (
-	previewPath = "/api/v1/staff/activity-scans/preview"
-	awardPath   = "/api/v1/staff/activity-scans"
-	listPath    = "/api/v1/activities"
-	minePath    = "/api/v1/me/activities"
+	previewPath = "/v1/staff/activity-scans/preview"
+	awardPath   = "/v1/staff/activity-scans"
+	listPath    = "/v1/activities"
+	minePath    = "/v1/me/activities"
 )
 
 type scanResp struct {

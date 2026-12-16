@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	rankPath    = "/api/v1/admin/invite/rank"
+	rankPath    = "/v1/admin/invite/rank"
 	seededUsers = 27
 )
 

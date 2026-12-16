@@ -35,7 +35,7 @@ const engEmail = "6930012321@student.chula.ac.th"
 func TestSignup_WithoutGoogleSignIn(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
-	resp := s.Do(t, http.MethodPost, "/api/v1/signup", engForm())
+	resp := s.Do(t, http.MethodPost, "/v1/signup", engForm())
 	if resp.StatusCode != http.StatusUnauthorized || resp.Code(t) != "UNAUTHORIZED" {
 		t.Errorf("status %d, body %s", resp.StatusCode, resp.Body)
 	}
@@ -46,7 +46,7 @@ func TestSignup_WithoutGoogleSignInInvalidBodyIsUnauthorized(t *testing.T) {
 	s := apptest.NewServer(t)
 	form := engForm()
 	form["phone"] = "12345"
-	resp := s.Do(t, http.MethodPost, "/api/v1/signup", form)
+	resp := s.Do(t, http.MethodPost, "/v1/signup", form)
 	if resp.StatusCode != http.StatusUnauthorized || resp.Code(t) != "UNAUTHORIZED" {
 		t.Errorf("status %d, body %s", resp.StatusCode, resp.Body)
 	}
@@ -58,7 +58,7 @@ func TestSignup_RoundClosedAfterGoogleSignIn(t *testing.T) {
 	openRounds(t, s, "round_eng_open")
 	startSignup(t, s, engEmail)
 	closeRounds(t, s, "round_eng_open")
-	resp := s.Do(t, http.MethodPost, "/api/v1/signup", engForm())
+	resp := s.Do(t, http.MethodPost, "/v1/signup", engForm())
 	if resp.StatusCode != http.StatusForbidden || resp.Code(t) != "REGISTRATION_CLOSED" {
 		t.Errorf("status %d, body %s", resp.StatusCode, resp.Body)
 	}
@@ -84,7 +84,7 @@ func TestSignup_InvalidBody(t *testing.T) {
 			startSignup(t, s, engEmail)
 			form := engForm()
 			tt.change(form)
-			resp := s.Do(t, http.MethodPost, "/api/v1/signup", form)
+			resp := s.Do(t, http.MethodPost, "/v1/signup", form)
 			if resp.StatusCode != http.StatusUnprocessableEntity {
 				t.Errorf("status %d, body %s", resp.StatusCode, resp.Body)
 			}
@@ -102,7 +102,7 @@ func TestSignup_AlreadySignedUp(t *testing.T) {
 		"firstName": "Somchai", "lastName": "Jaidee", "phone": "0812345678", "gender": "male",
 		"userType": "chula_alumni", "pdpaConsent": true,
 	}
-	resp := s.Do(t, http.MethodPost, "/api/v1/signup", form)
+	resp := s.Do(t, http.MethodPost, "/v1/signup", form)
 	if resp.StatusCode != http.StatusConflict || resp.Code(t) != "ALREADY_SIGNED_UP" {
 		t.Errorf("status %d, body %s", resp.StatusCode, resp.Body)
 	}
@@ -114,7 +114,7 @@ func TestSignup_EngStudent(t *testing.T) {
 	openRounds(t, s, "round_eng_open")
 	startSignup(t, s, engEmail)
 
-	resp := s.Do(t, http.MethodPost, "/api/v1/signup", engForm())
+	resp := s.Do(t, http.MethodPost, "/v1/signup", engForm())
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
 	}
@@ -150,11 +150,11 @@ func TestSignup_EngStudent(t *testing.T) {
 		t.Errorf("signup events %q, want to_form then signed_up", outcomes)
 	}
 
-	me := s.Do(t, http.MethodGet, "/api/v1/me", nil)
+	me := s.Do(t, http.MethodGet, "/v1/me", nil)
 	if me.StatusCode != http.StatusOK || decode(t, me).Email != engEmail {
 		t.Errorf("GET /me status %d, body %s", me.StatusCode, me.Body)
 	}
-	if again := s.Do(t, http.MethodPost, "/api/v1/signup", engForm()); again.StatusCode != http.StatusUnauthorized {
+	if again := s.Do(t, http.MethodPost, "/v1/signup", engForm()); again.StatusCode != http.StatusUnauthorized {
 		t.Errorf("second sign-up status %d, want 401 once the signup cookie is cleared", again.StatusCode)
 	}
 }
@@ -164,7 +164,7 @@ func TestSignup_Gmail(t *testing.T) {
 	s := apptest.NewServer(t)
 	openRounds(t, s, "round_chula_open", "round_external_open")
 	startSignup(t, s, "someone@gmail.com")
-	resp := s.Do(t, http.MethodPost, "/api/v1/signup", map[string]any{
+	resp := s.Do(t, http.MethodPost, "/v1/signup", map[string]any{
 		"firstName": "Somchai", "lastName": "Jaidee", "nickname": "Chai", "phone": "0812345678", "gender": "male",
 		"userType": "other", "userTypeOther": "Parent", "pdpaConsent": true,
 	})
@@ -181,7 +181,7 @@ func TestSignup_Gmail(t *testing.T) {
 func TestSignupPrefill_WithoutGoogleSignIn(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
-	resp := s.Do(t, http.MethodGet, "/api/v1/signup/prefill", nil)
+	resp := s.Do(t, http.MethodGet, "/v1/signup/prefill", nil)
 	if resp.StatusCode != http.StatusUnauthorized || resp.Code(t) != "UNAUTHORIZED" {
 		t.Errorf("status %d, body %s", resp.StatusCode, resp.Body)
 	}
@@ -206,7 +206,7 @@ func TestSignupPrefill(t *testing.T) {
 			s := apptest.NewServer(t)
 			openRounds(t, s, "round_eng_open", "round_chula_open", "round_external_open")
 			startSignup(t, s, tt.email)
-			resp := s.Do(t, http.MethodGet, "/api/v1/signup/prefill", nil)
+			resp := s.Do(t, http.MethodGet, "/v1/signup/prefill", nil)
 			if resp.StatusCode != http.StatusOK {
 				t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
 			}
@@ -233,7 +233,7 @@ func TestSignup_GmailPickingChulaStaff(t *testing.T) {
 	s := apptest.NewServer(t)
 	openRounds(t, s, "round_chula_open", "round_external_open")
 	startSignup(t, s, "someone@gmail.com")
-	resp := s.Do(t, http.MethodPost, "/api/v1/signup", map[string]any{
+	resp := s.Do(t, http.MethodPost, "/v1/signup", map[string]any{
 		"firstName": "Somchai", "lastName": "Jaidee", "phone": "0812345678", "gender": "male",
 		"userType": "chula_staff", "pdpaConsent": true,
 	})
@@ -262,7 +262,7 @@ func TestSignup_WithInviterCode(t *testing.T) {
 
 			form := engForm()
 			form["inviterCode"] = "  " + strings.ToLower(inviterCode) + " "
-			resp := s.Do(t, http.MethodPost, "/api/v1/signup", form)
+			resp := s.Do(t, http.MethodPost, "/v1/signup", form)
 			if resp.StatusCode != http.StatusCreated {
 				t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
 			}
@@ -292,7 +292,7 @@ func TestSignup_WithoutInviterCode(t *testing.T) {
 			startSignup(t, s, engEmail)
 			form := engForm()
 			form["inviterCode"] = code
-			resp := s.Do(t, http.MethodPost, "/api/v1/signup", form)
+			resp := s.Do(t, http.MethodPost, "/v1/signup", form)
 			if resp.StatusCode != http.StatusCreated {
 				t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
 			}
@@ -331,7 +331,7 @@ func TestSignup_BadInviterCode(t *testing.T) {
 
 			form := engForm()
 			form["inviterCode"] = tt.code
-			resp := s.Do(t, http.MethodPost, "/api/v1/signup", form)
+			resp := s.Do(t, http.MethodPost, "/v1/signup", form)
 			if resp.StatusCode != tt.wantStatus || resp.Code(t) != tt.wantCode {
 				t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
 			}
@@ -349,7 +349,7 @@ func TestSignup_BadInviterCode(t *testing.T) {
 			if !tt.roundOpen {
 				return
 			}
-			if retry := s.Do(t, http.MethodPost, "/api/v1/signup", engForm()); retry.StatusCode != http.StatusCreated {
+			if retry := s.Do(t, http.MethodPost, "/v1/signup", engForm()); retry.StatusCode != http.StatusCreated {
 				t.Errorf("retry without a code: status %d, body %s", retry.StatusCode, retry.Body)
 			}
 		})
@@ -375,7 +375,7 @@ func TestSignup_InviteCodeClash(t *testing.T) {
 			forceInviteCodeClashes(t, s, tt.clashes)
 			startSignup(t, s, engEmail)
 
-			resp := s.Do(t, http.MethodPost, "/api/v1/signup", engForm())
+			resp := s.Do(t, http.MethodPost, "/v1/signup", engForm())
 			if resp.StatusCode != tt.wantStatus {
 				t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
 			}

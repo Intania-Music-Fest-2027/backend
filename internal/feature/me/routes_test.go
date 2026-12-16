@@ -25,7 +25,7 @@ func TestMe_NotSignedIn(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
 	for _, method := range []string{http.MethodGet, http.MethodPatch} {
-		resp := s.Do(t, method, "/api/v1/me", map[string]string{})
+		resp := s.Do(t, method, "/v1/me", map[string]string{})
 		if resp.StatusCode != http.StatusUnauthorized || resp.Code(t) != "UNAUTHORIZED" {
 			t.Errorf("%s: status %d, body %s", method, resp.StatusCode, resp.Body)
 		}
@@ -35,7 +35,7 @@ func TestMe_NotSignedIn(t *testing.T) {
 func TestMe_SignedOutInvalidBodyIsUnauthorized(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
-	resp := s.Do(t, http.MethodPatch, "/api/v1/me", map[string]string{"phone": "12345"})
+	resp := s.Do(t, http.MethodPatch, "/v1/me", map[string]string{"phone": "12345"})
 	if resp.StatusCode != http.StatusUnauthorized || resp.Code(t) != "UNAUTHORIZED" {
 		t.Errorf("status %d, body %s", resp.StatusCode, resp.Body)
 	}
@@ -50,7 +50,7 @@ func TestMe_DeletedUser(t *testing.T) {
 		t.Fatalf("delete user: %v", err)
 	}
 	for _, method := range []string{http.MethodGet, http.MethodPatch} {
-		resp := s.Do(t, method, "/api/v1/me", map[string]string{})
+		resp := s.Do(t, method, "/v1/me", map[string]string{})
 		if resp.StatusCode != http.StatusUnauthorized || resp.Code(t) != "UNAUTHORIZED" {
 			t.Errorf("%s: status %d, body %s", method, resp.StatusCode, resp.Body)
 		}
@@ -62,7 +62,7 @@ func TestMe_Get(t *testing.T) {
 	s := apptest.NewServer(t)
 	s.SeedUser(t, email)
 	s.LoginAs(t, email)
-	got := decode(t, s.Do(t, http.MethodGet, "/api/v1/me", nil))
+	got := decode(t, s.Do(t, http.MethodGet, "/v1/me", nil))
 	if got.Email != email || got.UserType != "other" || got.FirstName != "Test" {
 		t.Errorf("profile %+v", got)
 	}
@@ -89,7 +89,7 @@ func TestMe_UpdateInvalid(t *testing.T) {
 			s := apptest.NewServer(t)
 			s.SeedUser(t, email)
 			s.LoginAs(t, email)
-			resp := s.Do(t, http.MethodPatch, "/api/v1/me", tt.body)
+			resp := s.Do(t, http.MethodPatch, "/v1/me", tt.body)
 			if resp.StatusCode != http.StatusUnprocessableEntity {
 				t.Errorf("status %d, body %s", resp.StatusCode, resp.Body)
 			}
@@ -103,7 +103,7 @@ func TestMe_UpdateChangesOnlySentFields(t *testing.T) {
 	s.SeedUser(t, email)
 	s.LoginAs(t, email)
 
-	got := decode(t, s.Do(t, http.MethodPatch, "/api/v1/me", map[string]string{
+	got := decode(t, s.Do(t, http.MethodPatch, "/v1/me", map[string]string{
 		"firstName": "สมชาย",
 		"nickname":  "Chai",
 		"phone":     "0998887777",
@@ -114,12 +114,12 @@ func TestMe_UpdateChangesOnlySentFields(t *testing.T) {
 		t.Errorf("after update %+v", got)
 	}
 
-	got = decode(t, s.Do(t, http.MethodPatch, "/api/v1/me", map[string]string{"nickname": ""}))
+	got = decode(t, s.Do(t, http.MethodPatch, "/v1/me", map[string]string{"nickname": ""}))
 	if got.Nickname != nil || got.FirstName != "สมชาย" {
 		t.Errorf("after clearing nickname %+v", got)
 	}
 
-	if stored := decode(t, s.Do(t, http.MethodGet, "/api/v1/me", nil)); stored != got {
+	if stored := decode(t, s.Do(t, http.MethodGet, "/v1/me", nil)); stored != got {
 		t.Errorf("GET /me %+v, want %+v", stored, got)
 	}
 }

@@ -24,7 +24,7 @@ const meEmail = "me@example.com"
 func TestPoints_NotSignedIn(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
-	resp := s.Do(t, http.MethodGet, "/api/v1/me/points", nil)
+	resp := s.Do(t, http.MethodGet, "/v1/me/points", nil)
 	if resp.StatusCode != http.StatusUnauthorized || resp.Code(t) != "UNAUTHORIZED" {
 		t.Errorf("status %d, body %s", resp.StatusCode, resp.Body)
 	}
@@ -81,7 +81,7 @@ func TestPoints_DeletedUser(t *testing.T) {
 	s.LoginAs(t, meEmail)
 	exec(t, s, `DELETE FROM users WHERE id = $1`, meID)
 
-	resp := s.Do(t, http.MethodGet, "/api/v1/me/points", nil)
+	resp := s.Do(t, http.MethodGet, "/v1/me/points", nil)
 	if resp.StatusCode != http.StatusUnauthorized || resp.Code(t) != "UNAUTHORIZED" {
 		t.Errorf("status %d, body %s", resp.StatusCode, resp.Body)
 	}
@@ -89,7 +89,7 @@ func TestPoints_DeletedUser(t *testing.T) {
 
 func getSummary(t *testing.T, s *apptest.Server) summary {
 	t.Helper()
-	resp := s.Do(t, http.MethodGet, "/api/v1/me/points", nil)
+	resp := s.Do(t, http.MethodGet, "/v1/me/points", nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
 	}
@@ -106,4 +106,3 @@ func exec(t *testing.T, s *apptest.Server, sql string, args ...any) {
 		t.Fatalf("%s: %v", sql, err)
 	}
 }
-
