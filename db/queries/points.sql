@@ -14,3 +14,12 @@ FROM users u
 LEFT JOIN point_transactions pt ON pt.user_id = u.id
 WHERE u.id = @user_id
 GROUP BY u.id;
+
+-- name: ListPointTransactions :many
+SELECT id, amount, source, reason, created_at
+FROM point_transactions
+WHERE user_id = @user_id
+ORDER BY created_at DESC, id DESC;
+
+-- name: PointsUserExists :one
+SELECT EXISTS (SELECT 1 FROM users WHERE id = @user_id);
