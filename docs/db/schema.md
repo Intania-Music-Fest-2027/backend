@@ -221,7 +221,7 @@ Everyone who has signed up, including staff and admins. A row is created only wh
 - `invitedCount` is counted from `users`, so it drops when an invitee is deleted. `invitePoints` (the sum of the user's `inviter` rows, like `GET /api/v1/me/invite`) does not.
 - Users with the same count share a rank (SQL `rank()`: 1, 2, 2, 4). Within a rank, more `invitePoints` come first, then the older account.
 - Each row has `rank`, `userId`, `firstName`, `lastName`, `nickname`, `studentId`, `year`, `faculty`, `engGroup`, `userType`, `invitedCount` and `invitePoints`.
-- Pages: `limit` (1–200, default 50) and `offset` (default 0). `total` is the number of users. The count and the page are read in one read-only `REPEATABLE READ` transaction.
+- Pages: `limit` (1–1000, default 50) and `offset` (default 0). `total` is the number of users. The count and the page are read in one read-only `REPEATABLE READ` transaction.
 
 **Sign-up** (`POST /api/v1/signup`, `internal/feature/signup`) creates the row. It needs the sign-up cookie from Google sign-in and `pdpaConsent: true`.
 - `email`, `student_id`, `year` and `faculty` come from the verified Google account, not the form.

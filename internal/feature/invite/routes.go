@@ -33,7 +33,7 @@ type summaryOutput struct {
 }
 
 type inviterRankInput struct {
-	Limit  int32 `query:"limit" minimum:"1" maximum:"200" default:"50" doc:"Rows per page"`
+	Limit  int32 `query:"limit" minimum:"1" maximum:"1000" default:"50" doc:"Rows per page"`
 	Offset int32 `query:"offset" minimum:"0" default:"0" doc:"Rows to skip"`
 }
 
@@ -108,7 +108,7 @@ func Register(public, user, admin huma.API, svc *Service) {
 		Summary:     "Rank users by how many users they invited",
 		Description: "Admin only. Lists every user of every role, most invited users first. Users who invited nobody have invitedCount 0. Users with the same count share a rank; among them, more invite points come first.",
 		Tags:        []string{"invite"},
-	}, apierr.ValidationDoc(huma.ErrorDetail{Message: "expected number <= 200", Location: "query.limit", Value: 500})), func(ctx context.Context, in *inviterRankInput) (*inviterRankOutput, error) {
+	}, apierr.ValidationDoc(huma.ErrorDetail{Message: "expected number <= 1000", Location: "query.limit", Value: 5000})), func(ctx context.Context, in *inviterRankInput) (*inviterRankOutput, error) {
 		page, err := svc.InviterRank(ctx, in.Limit, in.Offset)
 		if err != nil {
 			return nil, err

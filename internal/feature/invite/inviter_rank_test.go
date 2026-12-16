@@ -91,7 +91,7 @@ func TestInviterRank_BadQuery(t *testing.T) {
 	s := apptest.NewServer(t)
 	signIn(t, s, "admin")
 
-	for _, query := range []string{"limit=0", "limit=201", "offset=-1", "limit=abc"} {
+	for _, query := range []string{"limit=0", "limit=1001", "offset=-1", "limit=abc"} {
 		resp := s.Do(t, http.MethodGet, rankPath+"?"+query, nil)
 
 		if resp.StatusCode != http.StatusUnprocessableEntity {
