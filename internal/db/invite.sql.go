@@ -22,6 +22,17 @@ func (q *Queries) CountInvitedUsers(ctx context.Context) (int64, error) {
 	return count, err
 }
 
+const countInviterRank = `-- name: CountInviterRank :one
+SELECT count(*) FROM users
+`
+
+func (q *Queries) CountInviterRank(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countInviterRank)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const getInviteSummary = `-- name: GetInviteSummary :one
 SELECT u.invite_code,
        inv.id AS inviter_id,
@@ -82,6 +93,82 @@ func (q *Queries) InviteCodeExists(ctx context.Context, inviteCode string) (bool
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const listInviterRank = `-- name: ListInviterRank :many
+WITH invited AS (
+    SELECT invited_by AS user_id, count(*) AS invited_count
+    FROM users
+    WHERE invited_by IS NOT NULL
+    GROUP BY invited_by
+), earned AS (
+    SELECT user_id, sum(amount) AS invite_points
+    FROM point_transactions
+    WHERE source = 'inviter'
+    GROUP BY user_id
+)
+SELECT u.id, u.first_name, u.last_name, u.nickname, u.student_id, u.year, u.faculty, u.eng_group, u.user_type,
+       COALESCE(i.invited_count, 0)::bigint AS invited_count,
+       COALESCE(e.invite_points, 0)::bigint AS invite_points,
+       rank() OVER (ORDER BY COALESCE(i.invited_count, 0) DESC) AS position
+FROM users u
+LEFT JOIN invited i ON i.user_id = u.id
+LEFT JOIN earned e ON e.user_id = u.id
+ORDER BY invited_count DESC, invite_points DESC, u.id
+LIMIT $2 OFFSET $1
+`
+
+type ListInviterRankParams struct {
+	RowOffset int32
+	RowLimit  int32
+}
+
+type ListInviterRankRow struct {
+	ID           uuid.UUID
+	FirstName    string
+	LastName     string
+	Nickname     *string
+	StudentID    *string
+	Year         *int16
+	Faculty      *string
+	EngGroup     *string
+	UserType     UserType
+	InvitedCount int64
+	InvitePoints int64
+	Position     int64
+}
+
+func (q *Queries) ListInviterRank(ctx context.Context, arg ListInviterRankParams) ([]ListInviterRankRow, error) {
+	rows, err := q.db.Query(ctx, listInviterRank, arg.RowOffset, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListInviterRankRow
+	for rows.Next() {
+		var i ListInviterRankRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.FirstName,
+			&i.LastName,
+			&i.Nickname,
+			&i.StudentID,
+			&i.Year,
+			&i.Faculty,
+			&i.EngGroup,
+			&i.UserType,
+			&i.InvitedCount,
+			&i.InvitePoints,
+			&i.Position,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const lockUserForInvite = `-- name: LockUserForInvite :one
