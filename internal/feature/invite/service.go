@@ -190,9 +190,9 @@ func (s *Service) InviterRank(ctx context.Context, limit, offset int32) (Inviter
 	defer tx.Rollback(ctx)
 	q := db.New(tx)
 
-	total, err := q.CountInviters(ctx)
+	total, err := q.CountInviterRank(ctx)
 	if err != nil {
-		return InviterPage{}, fmt.Errorf("count inviters: %w", err)
+		return InviterPage{}, fmt.Errorf("count inviter rank: %w", err)
 	}
 	rows, err := q.ListInviterRank(ctx, db.ListInviterRankParams{RowLimit: limit, RowOffset: offset})
 	if err != nil {

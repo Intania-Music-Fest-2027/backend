@@ -14,7 +14,10 @@ import (
 	"github.com/Intania-Music-Fest-2027/backend/internal/apptest"
 )
 
-const rankPath = "/api/v1/admin/invite/rank"
+const (
+	rankPath    = "/api/v1/admin/invite/rank"
+	seededUsers = 27
+)
 
 type rankBody struct {
 	Total    int64        `json:"total"`
@@ -101,21 +104,27 @@ func TestInviterRank_BadQuery(t *testing.T) {
 	}
 }
 
-func TestInviterRank_Empty(t *testing.T) {
+func TestInviterRank_NobodyInvited(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
 	signIn(t, s, "admin")
 	sd := &rankSeed{t: t, s: s}
 	sd.user("Lonely", false, "user")
-	sd.points(sd.user("InviteeGone", false, "user"), 1, uuid.New())
+	gone := sd.user("InviteeGone", false, "user")
+	sd.points(gone, 1, uuid.New())
 
 	got := getRank(t, s, "")
 
-	if got.Total != 0 {
-		t.Errorf("total %d, want 0", got.Total)
+	if got.Total != 3 || len(got.Inviters) != 3 {
+		t.Fatalf("total %d, %d rows, want 3 and 3 (2 users and the admin)", got.Total, len(got.Inviters))
 	}
-	if got.Inviters == nil || len(got.Inviters) != 0 {
-		t.Errorf("inviters %v, want an empty array", got.Inviters)
+	if got.Inviters[0].UserID != gone.String() {
+		t.Errorf("first row %+v, want InviteeGone (most invite points)", got.Inviters[0])
+	}
+	for _, u := range got.Inviters {
+		if u.Rank != 1 || u.InvitedCount != 0 {
+			t.Errorf("row %+v, want rank 1 and 0 invited", u)
+		}
 	}
 }
 
@@ -135,12 +144,19 @@ func TestInviterRank_OrderAndTies(t *testing.T) {
 		{"OtherTwo", 4, 2, 2},
 		{"EngOne", 6, 1, 2},
 		{"ZeroRate", 6, 1, 0},
+		{"InviteeGone", 8, 0, 1},
 	}
-	if got.Total != int64(len(want)) {
-		t.Errorf("total %d, want %d", got.Total, len(want))
+	if got.Total != seededUsers {
+		t.Errorf("total %d, want %d", got.Total, seededUsers)
 	}
-	if placings := placingsOf(got, names); !slices.Equal(placings, want) {
-		t.Fatalf("ranking\n got %v\nwant %v", placings, want)
+	placings := placingsOf(got, names)
+	if len(placings) != seededUsers || !slices.Equal(placings[:len(want)], want) {
+		t.Fatalf("ranking\n got %v\nwant %v, then users with rank 8 and 0 invited", placings, want)
+	}
+	for _, p := range placings[len(want):] {
+		if p.Rank != 8 || p.Count != 0 || p.Points != 0 {
+			t.Errorf("user who invited nobody: %v, want rank 8, 0 invited, 0 points", p)
+		}
 	}
 
 	top := got.Inviters[0]
@@ -162,18 +178,18 @@ func TestInviterRank_Pages(t *testing.T) {
 
 	page := getRank(t, s, "?limit=2&offset=3")
 
-	if page.Total != 7 {
-		t.Errorf("total %d, want 7", page.Total)
+	if page.Total != seededUsers {
+		t.Errorf("total %d, want %d", page.Total, seededUsers)
 	}
 	want := []placing{{"EngTop", 4, 2, 4}, {"OtherTwo", 4, 2, 2}}
 	if placings := placingsOf(page, names); !slices.Equal(placings, want) {
 		t.Errorf("page\n got %v\nwant %v", placings, want)
 	}
 
-	past := getRank(t, s, "?offset=10")
+	past := getRank(t, s, fmt.Sprintf("?offset=%d", seededUsers))
 
-	if past.Total != 7 || past.Inviters == nil || len(past.Inviters) != 0 {
-		t.Errorf("past the end: total %d inviters %v, want 7 and an empty array", past.Total, past.Inviters)
+	if past.Total != seededUsers || past.Inviters == nil || len(past.Inviters) != 0 {
+		t.Errorf("past the end: total %d inviters %v, want %d and an empty array", past.Total, past.Inviters, seededUsers)
 	}
 }
 

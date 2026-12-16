@@ -39,8 +39,8 @@ type inviterRankInput struct {
 
 type inviterRankOutput struct {
 	Body struct {
-		Total    int64        `json:"total" doc:"Ranked users across all pages"`
-		Inviters []inviterRow `json:"inviters" doc:"Inviters, most invited users first. Empty past the last page"`
+		Total    int64        `json:"total" doc:"All users, across all pages"`
+		Inviters []inviterRow `json:"inviters" doc:"Users, most invited users first. Empty past the last page"`
 	}
 }
 
@@ -106,7 +106,7 @@ func Register(public, user, admin huma.API, svc *Service) {
 		Method:      http.MethodGet,
 		Path:        "/invite/rank",
 		Summary:     "Rank users by how many users they invited",
-		Description: "Admin only. Lists users of every role who invited at least one user, most invited users first. Users with the same count share a rank; among them, more invite points come first.",
+		Description: "Admin only. Lists every user of every role, most invited users first. Users who invited nobody have invitedCount 0. Users with the same count share a rank; among them, more invite points come first.",
 		Tags:        []string{"invite"},
 	}, apierr.ValidationDoc(huma.ErrorDetail{Message: "expected number <= 200", Location: "query.limit", Value: 500})), func(ctx context.Context, in *inviterRankInput) (*inviterRankOutput, error) {
 		page, err := svc.InviterRank(ctx, in.Limit, in.Offset)

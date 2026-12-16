@@ -22,12 +22,12 @@ func (q *Queries) CountInvitedUsers(ctx context.Context) (int64, error) {
 	return count, err
 }
 
-const countInviters = `-- name: CountInviters :one
-SELECT count(DISTINCT invited_by) FROM users WHERE invited_by IS NOT NULL
+const countInviterRank = `-- name: CountInviterRank :one
+SELECT count(*) FROM users
 `
 
-func (q *Queries) CountInviters(ctx context.Context) (int64, error) {
-	row := q.db.QueryRow(ctx, countInviters)
+func (q *Queries) CountInviterRank(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countInviterRank)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -108,13 +108,13 @@ WITH invited AS (
     GROUP BY user_id
 )
 SELECT u.id, u.first_name, u.last_name, u.nickname, u.student_id, u.year, u.faculty, u.eng_group, u.user_type,
-       i.invited_count,
+       COALESCE(i.invited_count, 0)::bigint AS invited_count,
        COALESCE(e.invite_points, 0)::bigint AS invite_points,
-       rank() OVER (ORDER BY i.invited_count DESC) AS position
-FROM invited i
-JOIN users u ON u.id = i.user_id
-LEFT JOIN earned e ON e.user_id = i.user_id
-ORDER BY i.invited_count DESC, invite_points DESC, u.id
+       rank() OVER (ORDER BY COALESCE(i.invited_count, 0) DESC) AS position
+FROM users u
+LEFT JOIN invited i ON i.user_id = u.id
+LEFT JOIN earned e ON e.user_id = u.id
+ORDER BY invited_count DESC, invite_points DESC, u.id
 LIMIT $2 OFFSET $1
 `
 
