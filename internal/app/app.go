@@ -75,10 +75,10 @@ func apiConfig(cfg config.Config) huma.Config {
 
 func registerRoutes(cfg config.Config, api huma.API, deps Deps, authSvc *auth.Service, settingsSvc *settings.Service) {
 	root := authSvc.Group(api, auth.LevelNone)
-	public := authSvc.Group(api, auth.LevelNone, "/api/v1")
-	user := authSvc.Group(api, auth.LevelUser, "/api/v1")
-	pending := authSvc.Group(api, auth.LevelPending, "/api/v1")
-	admin := authSvc.Group(api, auth.LevelAdmin, "/api/v1/admin")
+	public := authSvc.Group(api, auth.LevelNone, "/v1")
+	user := authSvc.Group(api, auth.LevelUser, "/v1")
+	pending := authSvc.Group(api, auth.LevelPending, "/v1")
+	admin := authSvc.Group(api, auth.LevelAdmin, "/v1/admin")
 
 	inviteSvc := invite.NewService(deps.Pool, cfg.FrontendURL)
 

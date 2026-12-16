@@ -66,7 +66,7 @@ func TestGet_MissingRow(t *testing.T) {
 	if err := svc.Require(context.Background(), func(db.SiteSetting) bool { return true }); err == nil {
 		t.Error("Require swallowed the missing row")
 	}
-	resp := s.Do(t, http.MethodGet, "/api/v1/settings", nil)
+	resp := s.Do(t, http.MethodGet, "/v1/settings", nil)
 	if resp.StatusCode != http.StatusInternalServerError {
 		t.Errorf("public settings status %d, want 500", resp.StatusCode)
 	}
@@ -89,7 +89,7 @@ func TestAdminSettings_MissingRow(t *testing.T) {
 			if _, err := s.Pool.Exec(context.Background(), "DELETE FROM site_settings"); err != nil {
 				t.Fatalf("delete site_settings: %v", err)
 			}
-			resp := s.Do(t, tt.method, "/api/v1/admin/settings", tt.body)
+			resp := s.Do(t, tt.method, "/v1/admin/settings", tt.body)
 			if resp.StatusCode != http.StatusInternalServerError || resp.Code(t) != "INTERNAL_ERROR" {
 				t.Errorf("status %d, body %s", resp.StatusCode, resp.Body)
 			}

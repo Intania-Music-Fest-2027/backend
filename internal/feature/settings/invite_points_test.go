@@ -29,7 +29,7 @@ func TestAdminSettings_PatchOneInvitePoint(t *testing.T) {
 	signIn(t, s, "admin")
 	setDB(t, s.Pool, "reward_page_open = true")
 
-	resp := s.Do(t, http.MethodPatch, "/api/v1/admin/settings", map[string]any{"invitePoints": map[string]any{"otherInviter": 3}})
+	resp := s.Do(t, http.MethodPatch, "/v1/admin/settings", map[string]any{"invitePoints": map[string]any{"otherInviter": 3}})
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
 	}
@@ -50,7 +50,7 @@ func TestAdminSettings_PatchAllInvitePointsWithToggle(t *testing.T) {
 	s := apptest.NewServer(t)
 	signIn(t, s, "admin")
 
-	resp := s.Do(t, http.MethodPatch, "/api/v1/admin/settings", map[string]any{
+	resp := s.Do(t, http.MethodPatch, "/v1/admin/settings", map[string]any{
 		"groupRankPageOpen": true,
 		"invitePoints":      map[string]any{"engInviter": 10, "engInvitee": 8, "otherInviter": 4, "otherInvitee": 3},
 	})
@@ -155,7 +155,7 @@ func signUpWithCode(t *testing.T, s *apptest.Server, email, code string) uuid.UU
 	startSignup(t, s, email)
 	form := gmailForm()
 	form["inviterCode"] = code
-	resp := s.Do(t, http.MethodPost, "/api/v1/signup", form)
+	resp := s.Do(t, http.MethodPost, "/v1/signup", form)
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("signup %s: status %d, body %s", email, resp.StatusCode, resp.Body)
 	}

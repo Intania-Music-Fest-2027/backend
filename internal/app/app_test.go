@@ -174,7 +174,7 @@ func TestOpenAPI_ListsHealthPaths(t *testing.T) {
 func TestUnknownRoute_IsProblemJSON(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
-	status, header, body := get(t, s.Client, s.URL+"/api/v1/nope")
+	status, header, body := get(t, s.Client, s.URL+"/v1/nope")
 	if status != http.StatusNotFound {
 		t.Fatalf("status %d, body %s", status, body)
 	}

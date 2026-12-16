@@ -69,7 +69,7 @@ func (f *FakeOIDC) Grant(t testing.TB, state string, claims auth.Claims) string 
 
 func (s *Server) StartGoogleLogin(t testing.TB, account string) (state string) {
 	t.Helper()
-	resp := s.Do(t, http.MethodGet, "/api/v1/auth/google/login?account="+account, nil)
+	resp := s.Do(t, http.MethodGet, "/v1/auth/google/login?account="+account, nil)
 	if resp.StatusCode != http.StatusFound {
 		t.Fatalf("login: status %d", resp.StatusCode)
 	}
@@ -84,7 +84,7 @@ func (s *Server) FinishGoogleLogin(t testing.TB, state string, claims auth.Claim
 	t.Helper()
 	code := s.OIDC.Grant(t, state, claims)
 	q := url.Values{"code": {code}, "state": {state}}
-	return s.Do(t, http.MethodGet, "/api/v1/auth/callback/google?"+q.Encode(), nil)
+	return s.Do(t, http.MethodGet, "/v1/auth/callback/google?"+q.Encode(), nil)
 }
 
 func (s *Server) GoogleLogin(t testing.TB, claims auth.Claims) *Response {

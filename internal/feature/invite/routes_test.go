@@ -20,7 +20,7 @@ func TestPreview_KnownCode(t *testing.T) {
 	inviter := insertUser(t, s.Pool, 1, true)
 
 	for _, code := range []string{inviter.Code, strings.ToLower(inviter.Code)} {
-		status, body := get(t, s, "/api/v1/invite/"+code)
+		status, body := get(t, s, "/v1/invite/"+code)
 		if status != http.StatusOK {
 			t.Fatalf("%s: status %d, body %s", code, status, body)
 		}
@@ -38,7 +38,7 @@ func TestPreview_UnknownCodeIsStillOK(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
 
-	status, body := get(t, s, "/api/v1/invite/ZZZZZZ")
+	status, body := get(t, s, "/v1/invite/ZZZZZZ")
 	if status != http.StatusOK {
 		t.Fatalf("status %d, body %s", status, body)
 	}
@@ -56,7 +56,7 @@ func TestPreview_BadFormat(t *testing.T) {
 	s := apptest.NewServer(t)
 
 	for _, code := range []string{"ABCDE", "ABCDEFG", "AB-12C"} {
-		status, body := get(t, s, "/api/v1/invite/"+code)
+		status, body := get(t, s, "/v1/invite/"+code)
 		if status != http.StatusUnprocessableEntity || !strings.Contains(string(body), `"VALIDATION_FAILED"`) {
 			t.Errorf("%s: status %d, body %s; want 422 VALIDATION_FAILED", code, status, body)
 		}
@@ -77,7 +77,7 @@ const meEmail = "me@example.com"
 func TestSummaryRoute_NotSignedIn(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
-	resp := s.Do(t, http.MethodGet, "/api/v1/me/invite", nil)
+	resp := s.Do(t, http.MethodGet, "/v1/me/invite", nil)
 	if resp.StatusCode != http.StatusUnauthorized || resp.Code(t) != "UNAUTHORIZED" {
 		t.Errorf("status %d, body %s", resp.StatusCode, resp.Body)
 	}
@@ -89,7 +89,7 @@ func TestSummaryRoute_NewUser(t *testing.T) {
 	meID := s.SeedUser(t, meEmail)
 	s.LoginAs(t, meEmail)
 
-	resp := s.Do(t, http.MethodGet, "/api/v1/me/invite", nil)
+	resp := s.Do(t, http.MethodGet, "/v1/me/invite", nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
 	}
@@ -124,7 +124,7 @@ func TestSummaryRoute_InvitedWithFriends(t *testing.T) {
 	mustApply(t, svc, s.Pool, friendB.ID, code)
 	s.LoginAs(t, meEmail)
 
-	resp := s.Do(t, http.MethodGet, "/api/v1/me/invite", nil)
+	resp := s.Do(t, http.MethodGet, "/v1/me/invite", nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
 	}
@@ -154,7 +154,7 @@ func TestSummaryRoute_DeletedUser(t *testing.T) {
 		t.Fatalf("delete user: %v", err)
 	}
 
-	resp := s.Do(t, http.MethodGet, "/api/v1/me/invite", nil)
+	resp := s.Do(t, http.MethodGet, "/v1/me/invite", nil)
 	if resp.StatusCode != http.StatusUnauthorized || resp.Code(t) != "UNAUTHORIZED" {
 		t.Errorf("status %d, body %s", resp.StatusCode, resp.Body)
 	}

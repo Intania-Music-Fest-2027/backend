@@ -15,7 +15,7 @@ import (
 	"github.com/Intania-Music-Fest-2027/backend/internal/apptest"
 )
 
-const dashboardPath = "/api/v1/admin/dashboard"
+const dashboardPath = "/v1/admin/dashboard"
 
 type bucket struct {
 	Key   string `json:"key"`

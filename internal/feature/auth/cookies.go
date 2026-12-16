@@ -14,7 +14,7 @@ const (
 	sessionCookie = "imf_session"
 	pendingCookie = "imf_signup"
 	oauthCookie   = "imf_oauth"
-	oauthPath     = "/api/v1/auth"
+	oauthPath     = "/v1/auth"
 )
 
 type userIDKey struct{}

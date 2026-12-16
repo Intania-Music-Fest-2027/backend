@@ -50,7 +50,7 @@ var (
 func TestSettings_PublicWithoutSession(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
-	resp := s.Do(t, http.MethodGet, "/api/v1/settings", nil)
+	resp := s.Do(t, http.MethodGet, "/v1/settings", nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
 	}
@@ -98,7 +98,7 @@ func TestAdminSettings_SignedOut(t *testing.T) {
 	s := apptest.NewServer(t)
 	requests := map[string]any{http.MethodGet: nil, http.MethodPatch: map[string]any{"registrationPhase": "all"}}
 	for method, body := range requests {
-		resp := s.Do(t, method, "/api/v1/admin/settings", body)
+		resp := s.Do(t, method, "/v1/admin/settings", body)
 		if resp.StatusCode != http.StatusUnauthorized || resp.Code(t) != "UNAUTHORIZED" {
 			t.Errorf("%s: status %d, body %s", method, resp.StatusCode, resp.Body)
 		}
@@ -115,7 +115,7 @@ func TestAdminSettings_NotAdmin(t *testing.T) {
 			signIn(t, s, role)
 			requests := map[string]any{http.MethodGet: nil, http.MethodPatch: map[string]any{"registrationPhase": "all"}}
 			for method, body := range requests {
-				resp := s.Do(t, method, "/api/v1/admin/settings", body)
+				resp := s.Do(t, method, "/v1/admin/settings", body)
 				if resp.StatusCode != http.StatusForbidden || resp.Code(t) != "FORBIDDEN" {
 					t.Errorf("%s: status %d, body %s", method, resp.StatusCode, resp.Body)
 				}
@@ -149,7 +149,7 @@ func TestAdminSettings_PatchInvalidBody(t *testing.T) {
 			t.Parallel()
 			s := apptest.NewServer(t)
 			signIn(t, s, "admin")
-			resp := s.Do(t, http.MethodPatch, "/api/v1/admin/settings", body)
+			resp := s.Do(t, http.MethodPatch, "/v1/admin/settings", body)
 			if resp.StatusCode != http.StatusUnprocessableEntity || resp.Code(t) != "VALIDATION_FAILED" {
 				t.Errorf("status %d, body %s", resp.StatusCode, resp.Body)
 			}
@@ -221,7 +221,7 @@ func TestAdminSettings_PatchUpdatesOnlySentFields(t *testing.T) {
 	setDB(t, s.Pool, "reward_page_open = true, scan_open = true")
 	before := dbUpdatedAt(t, s.Pool)
 
-	resp := s.Do(t, http.MethodPatch, "/api/v1/admin/settings", map[string]any{"registrationPhase": "chula", "groupRankPageOpen": true})
+	resp := s.Do(t, http.MethodPatch, "/v1/admin/settings", map[string]any{"registrationPhase": "chula", "groupRankPageOpen": true})
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
 	}
@@ -338,7 +338,7 @@ func TestAdminSettings_GroupRankOpensInEveryOpenPhase(t *testing.T) {
 			s := apptest.NewServer(t)
 			signIn(t, s, "admin")
 			patch(t, s, map[string]any{"registrationPhase": st.name, "groupRankPageOpen": true})
-			resp := s.Do(t, http.MethodGet, "/api/v1/rank/groups", nil)
+			resp := s.Do(t, http.MethodGet, "/v1/rank/groups", nil)
 			if st.name == "closed" {
 				if resp.StatusCode != http.StatusForbidden || resp.Code(t) != "RANK_CLOSED" {
 					t.Errorf("status %d, body %s, want 403 RANK_CLOSED", resp.StatusCode, resp.Body)
@@ -365,7 +365,7 @@ func TestAdminSettings_PatchAppliesToSignUpRightAway(t *testing.T) {
 	s.LoginAs(t, "admin@example.com")
 	patch(t, s, map[string]any{"registrationPhase": "all"})
 	startSignup(t, s, "someone@gmail.com")
-	resp = s.Do(t, http.MethodPost, "/api/v1/signup", gmailForm())
+	resp = s.Do(t, http.MethodPost, "/v1/signup", gmailForm())
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("all phase: status %d, body %s", resp.StatusCode, resp.Body)
 	}
@@ -420,12 +420,12 @@ func TestOpenAPI_ListsSettings(t *testing.T) {
 	if err := json.Unmarshal(resp.Body, &doc); err != nil {
 		t.Fatalf("decode openapi: %v", err)
 	}
-	if _, ok := doc.Paths["/api/v1/settings"]["get"]; !ok {
-		t.Errorf("GET /api/v1/settings missing")
+	if _, ok := doc.Paths["/v1/settings"]["get"]; !ok {
+		t.Errorf("GET /v1/settings missing")
 	}
-	patchOp, ok := doc.Paths["/api/v1/admin/settings"]["patch"]
+	patchOp, ok := doc.Paths["/v1/admin/settings"]["patch"]
 	if !ok {
-		t.Fatalf("PATCH /api/v1/admin/settings missing")
+		t.Fatalf("PATCH /v1/admin/settings missing")
 	}
 	for _, status := range []string{"401", "403", "422"} {
 		if _, ok := patchOp.Responses[status]; !ok {
@@ -526,7 +526,7 @@ func setRounds(t *testing.T, pool *pgxpool.Pool, c roundColumns) {
 
 func publicView(t *testing.T, s *apptest.Server) view {
 	t.Helper()
-	resp := s.Do(t, http.MethodGet, "/api/v1/settings", nil)
+	resp := s.Do(t, http.MethodGet, "/v1/settings", nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("public settings: status %d, body %s", resp.StatusCode, resp.Body)
 	}
@@ -539,7 +539,7 @@ func publicView(t *testing.T, s *apptest.Server) view {
 
 func adminGet(t *testing.T, s *apptest.Server) *apptest.Response {
 	t.Helper()
-	resp := s.Do(t, http.MethodGet, "/api/v1/admin/settings", nil)
+	resp := s.Do(t, http.MethodGet, "/v1/admin/settings", nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("admin settings: status %d, body %s", resp.StatusCode, resp.Body)
 	}
@@ -548,7 +548,7 @@ func adminGet(t *testing.T, s *apptest.Server) *apptest.Response {
 
 func patch(t *testing.T, s *apptest.Server, body map[string]any) view {
 	t.Helper()
-	resp := s.Do(t, http.MethodPatch, "/api/v1/admin/settings", body)
+	resp := s.Do(t, http.MethodPatch, "/v1/admin/settings", body)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("patch %v: status %d, body %s", body, resp.StatusCode, resp.Body)
 	}
@@ -599,7 +599,7 @@ func ratesOf(t *testing.T, resp *apptest.Response) rates {
 
 func publicRates(t *testing.T, s *apptest.Server) rates {
 	t.Helper()
-	resp := s.Do(t, http.MethodGet, "/api/v1/settings", nil)
+	resp := s.Do(t, http.MethodGet, "/v1/settings", nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("public settings: status %d, body %s", resp.StatusCode, resp.Body)
 	}
@@ -608,7 +608,7 @@ func publicRates(t *testing.T, s *apptest.Server) rates {
 
 func patchRates(t *testing.T, s *apptest.Server, body map[string]any) rates {
 	t.Helper()
-	resp := s.Do(t, http.MethodPatch, "/api/v1/admin/settings", body)
+	resp := s.Do(t, http.MethodPatch, "/v1/admin/settings", body)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("patch %v: status %d, body %s", body, resp.StatusCode, resp.Body)
 	}
