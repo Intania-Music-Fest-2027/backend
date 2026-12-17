@@ -22,6 +22,17 @@ func (q *Queries) CountInvitedUsers(ctx context.Context) (int64, error) {
 	return count, err
 }
 
+const countInvitees = `-- name: CountInvitees :one
+SELECT count(*) FROM users WHERE invited_by = $1
+`
+
+func (q *Queries) CountInvitees(ctx context.Context, invitedBy *uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countInvitees, invitedBy)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countInviterRank = `-- name: CountInviterRank :one
 SELECT count(*) FROM users
 `
@@ -169,6 +180,15 @@ func (q *Queries) ListInviterRank(ctx context.Context, arg ListInviterRankParams
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockInviteCode = `-- name: LockInviteCode :exec
+SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))
+`
+
+func (q *Queries) LockInviteCode(ctx context.Context, code string) error {
+	_, err := q.db.Exec(ctx, lockInviteCode, code)
+	return err
 }
 
 const lockUserForInvite = `-- name: LockUserForInvite :one

@@ -18,7 +18,11 @@ import (
 
 const newCodeAttempts = 5
 
+const MaxInvitees = 100
+
 const NotFoundDetail = "The invite code does not exist."
+
+const LimitReachedDetail = "The invite code has reached its use limit."
 
 type Service struct {
 	pool        *pgxpool.Pool
@@ -87,6 +91,9 @@ func (s *Service) Apply(ctx context.Context, q *db.Queries, inviteeID uuid.UUID,
 		return Result{}, errAlreadyInvited()
 	}
 
+	if err := q.LockInviteCode(ctx, code); err != nil {
+		return Result{}, fmt.Errorf("lock invite code: %w", err)
+	}
 	inviter, err := q.GetInviterByCode(ctx, code)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Result{}, apierr.New(apierr.CodeInviteNotFound, NotFoundDetail)
@@ -96,6 +103,13 @@ func (s *Service) Apply(ctx context.Context, q *db.Queries, inviteeID uuid.UUID,
 	}
 	if inviter.ID == inviteeID {
 		return Result{}, apierr.New(apierr.CodeSelfInvite, "You cannot use your own invite code.")
+	}
+	invited, err := q.CountInvitees(ctx, &inviter.ID)
+	if err != nil {
+		return Result{}, fmt.Errorf("count invitees: %w", err)
+	}
+	if invited >= MaxInvitees {
+		return Result{}, apierr.New(apierr.CodeInviteLimitReached, LimitReachedDetail)
 	}
 
 	site, err := q.GetSiteSettings(ctx)

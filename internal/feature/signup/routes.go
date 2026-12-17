@@ -88,6 +88,7 @@ func Register(v1 huma.API, svc *Service, authSvc *auth.Service) {
 			apierr.NewDoc(apierr.CodeRegistrationClosed, auth.RegistrationClosedDetail),
 			apierr.NewDoc(apierr.CodeAlreadySignedUp, alreadySignedUpDetail),
 			apierr.NewDoc(apierr.CodeInviteNotFound, invite.NotFoundDetail),
+			apierr.NewDoc(apierr.CodeInviteLimitReached, invite.LimitReachedDetail),
 		},
 		apierr.BodyDocs(huma.ErrorDetail{Message: "expected string to be 10 digits starting with 0", Location: "body.phone", Value: "12345"}),
 	)...), func(ctx context.Context, in *signupInput) (*signupOutput, error) {
