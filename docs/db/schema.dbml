@@ -79,9 +79,7 @@ Table users {
   updated_at      timestamptz        [not null, default: `now()`]
 
   Indexes {
-    invited_by
-    created_at
-    eng_group
+    invited_by [note: "partial: invited_by is not null"]
   }
 }
 
@@ -97,7 +95,7 @@ Table point_transactions {
 
   Indexes {
     (user_id, created_at)
-    (source, ref_id)
+    ref_id [note: "partial: source in ('scan', 'redemption')"]
   }
 }
 
@@ -144,7 +142,6 @@ Table scans {
 
   Indexes {
     (activity_id, user_id)
-    (activity_id, created_at)
   }
 }
 
@@ -185,7 +182,6 @@ Table attendance {
 
   Indexes {
     (user_id, kind) [pk]
-    (kind, created_at)
   }
 }
 
