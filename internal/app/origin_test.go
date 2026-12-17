@@ -14,13 +14,14 @@ const (
 	prodOrigin    = "https://intaniamusicfest.intania.org"
 	devOrigin     = "http://localhost:3000"
 	stagingOrigin = "https://preview.intaniamusicfest.intania.org"
+	vercelOrigin  = "https://imf-frontend-opal.vercel.app"
 	evilOrigin    = "https://intaniamusicfest.intania.org.evil.com"
 	httpsRedirect = "https://api-staging.intaniamusicfest.intania.org/v1/auth/callback/google"
 )
 
 func TestOriginCheck_WriteWithDisallowedOriginIsRejected(t *testing.T) {
 	t.Parallel()
-	for _, origin := range []string{evilOrigin, "null", "http://intaniamusicfest.intania.org"} {
+	for _, origin := range []string{evilOrigin, "null", "http://intaniamusicfest.intania.org", "https://evil.vercel.app"} {
 		t.Run(origin, func(t *testing.T) {
 			t.Parallel()
 			s := apptest.NewServer(t)
@@ -47,6 +48,7 @@ func TestOriginCheck_WriteWithAllowedOriginOrNoOriginWorks(t *testing.T) {
 		{"prod frontend", prodOrigin},
 		{"localhost in dev", devOrigin},
 		{"subdomain in dev", stagingOrigin},
+		{"vercel staging frontend in dev", vercelOrigin},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -68,7 +70,7 @@ func TestOriginCheck_WriteWithAllowedOriginOrNoOriginWorks(t *testing.T) {
 func TestOriginCheck_ProdRejectsDevOrigins(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t, apptest.WithEnv(config.EnvProd))
-	for _, origin := range []string{devOrigin, stagingOrigin} {
+	for _, origin := range []string{devOrigin, stagingOrigin, vercelOrigin} {
 		resp := s.DoWithHeader(t, http.MethodPost, "/v1/auth/logout", nil, originHeader(origin))
 		if resp.StatusCode != http.StatusForbidden || resp.Code(t) != "FORBIDDEN" {
 			t.Errorf("origin %s: status %d, body %s", origin, resp.StatusCode, resp.Body)
@@ -107,7 +109,7 @@ func TestOriginCheck_ReadsAreNotChecked(t *testing.T) {
 func TestCORS_PreflightFromAllowedOrigin(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
-	for _, origin := range []string{prodOrigin, devOrigin, stagingOrigin} {
+	for _, origin := range []string{prodOrigin, devOrigin, stagingOrigin, vercelOrigin} {
 		resp := preflight(t, s, origin)
 		if got := resp.Header.Get("Access-Control-Allow-Origin"); got != origin {
 			t.Errorf("origin %s: Allow-Origin %q", origin, got)
@@ -135,7 +137,7 @@ func TestCORS_ProdAllowsOnlyTheProdFrontend(t *testing.T) {
 	if got := preflight(t, s, prodOrigin).Header.Get("Access-Control-Allow-Origin"); got != prodOrigin {
 		t.Errorf("prod origin: Allow-Origin %q", got)
 	}
-	for _, origin := range []string{devOrigin, stagingOrigin} {
+	for _, origin := range []string{devOrigin, stagingOrigin, vercelOrigin} {
 		if got := preflight(t, s, origin).Header.Get("Access-Control-Allow-Origin"); got != "" {
 			t.Errorf("origin %s: Allow-Origin %q, want none", origin, got)
 		}
