@@ -114,7 +114,8 @@ One project, one region (`asia-southeast1`). All of this is created by hand in t
   - After the first deploy, traffic is pinned to a revision. When you edit config in the Cloud Run console, keep "Serve this revision immediately" ticked. If you untick it, the new revision gets no traffic.
   - Changing `SESSION_SECRET` signs everyone out.
   - Allowed origins are fixed in code, so there is no `CORS_ORIGINS` variable. If a service still has it, remove it in the Cloud Run console. See [Allowed origins](architecture.md#allowed-origins).
-  - Staging sets `GOOGLE_REDIRECT_URL` to an `https` URL, so its cookies are `Secure` with `SameSite=None`. Staging accepts requests from `localhost`, from subdomains of `intaniamusicfest.intania.org`, and from `https://imf-frontend-opal.vercel.app`. From `localhost` against staging, login works in Chrome. Safari and Firefox block or partition third-party cookies, so login fails there. Production keeps `SameSite=Lax`.
+  - Staging sets `GOOGLE_REDIRECT_URL` to an `https` URL, so its cookies are `Secure` with `SameSite=None`. Staging accepts requests from `localhost`, from subdomains of `intaniamusicfest.intania.org`, and from `https://imf-frontend-opal.vercel.app`. Production keeps `SameSite=Lax`.
+  - Staging login goes only through the Vercel staging frontend, `https://imf-frontend-opal.vercel.app`. It proxies `/v1/*` to staging, so set staging `FRONTEND_URL` to `https://imf-frontend-opal.vercel.app` and `GOOGLE_REDIRECT_URL` to `https://imf-frontend-opal.vercel.app/v1/auth/callback/google`, and add that redirect URI to the Google OAuth client. A frontend on `localhost` can't log in against staging: the login starts on the staging API host, but Google returns to the Vercel host, which doesn't have the `imf_oauth` cookie. For local work, run the backend locally (`make dev`).
 
 ## Shared instance warning
 
