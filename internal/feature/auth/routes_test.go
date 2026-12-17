@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -248,6 +249,21 @@ func TestLogout_WithoutSession(t *testing.T) {
 	resp := s.Do(t, http.MethodPost, "/v1/auth/logout", nil)
 	if resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
+	}
+}
+
+func TestCallback_GetsTwentySecondBudget(t *testing.T) {
+	t.Parallel()
+	s := apptest.NewServer(t)
+	state := s.StartGoogleLogin(t, "other")
+	start := time.Now()
+	s.FinishGoogleLogin(t, state, auth.Claims{Email: "someone@gmail.com", EmailVerified: true})
+	deadline := s.OIDC.ExchangeDeadline()
+	if deadline.IsZero() {
+		t.Fatal("Google exchange ran without a deadline")
+	}
+	if budget := deadline.Sub(start); budget < 18*time.Second || budget > 21*time.Second {
+		t.Errorf("callback budget %v, want about 20s", budget)
 	}
 }
 

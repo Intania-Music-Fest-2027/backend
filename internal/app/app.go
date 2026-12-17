@@ -26,6 +26,11 @@ import (
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/httpx"
 )
 
+const (
+	requestTimeout  = 10 * time.Second
+	callbackTimeout = 20 * time.Second
+)
+
 type Deps struct {
 	Pool   *pgxpool.Pool
 	Logger *slog.Logger
@@ -42,6 +47,7 @@ func New(cfg config.Config, deps Deps) http.Handler {
 	r := chi.NewRouter()
 	r.Use(httpx.Logger(deps.Logger))
 	r.Use(httpx.Recoverer(deps.Logger))
+	r.Use(httpx.Timeout(requestTimeout, map[string]time.Duration{"/v1/auth/callback/google": callbackTimeout}))
 	r.Use(httpx.CORS(cfg.IsProd()))
 	r.Use(httpx.OriginCheck(cfg.IsProd()))
 	settingsSvc := settings.NewService(deps.Pool)

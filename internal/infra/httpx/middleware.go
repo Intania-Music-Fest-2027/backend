@@ -1,6 +1,7 @@
 package httpx
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"runtime/debug"
@@ -56,6 +57,20 @@ func Recoverer(log *slog.Logger) func(http.Handler) http.Handler {
 				apierr.Write(w, apierr.CodeInternalError, "")
 			}()
 			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+func Timeout(d time.Duration, perPath map[string]time.Duration) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			budget, ok := perPath[r.URL.Path]
+			if !ok {
+				budget = d
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), budget)
+			defer cancel()
+			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
 }
