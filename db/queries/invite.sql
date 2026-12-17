@@ -29,3 +29,28 @@ WHERE u.id = $1;
 
 -- name: CountInvitedUsers :one
 SELECT count(*) FROM users WHERE invited_by IS NOT NULL;
+
+-- name: CountInviterRank :one
+SELECT count(*) FROM users;
+
+-- name: ListInviterRank :many
+WITH invited AS (
+    SELECT invited_by AS user_id, count(*) AS invited_count
+    FROM users
+    WHERE invited_by IS NOT NULL
+    GROUP BY invited_by
+), earned AS (
+    SELECT user_id, sum(amount) AS invite_points
+    FROM point_transactions
+    WHERE source = 'inviter'
+    GROUP BY user_id
+)
+SELECT u.id, u.first_name, u.last_name, u.nickname, u.student_id, u.year, u.faculty, u.eng_group, u.user_type,
+       COALESCE(i.invited_count, 0)::bigint AS invited_count,
+       COALESCE(e.invite_points, 0)::bigint AS invite_points,
+       rank() OVER (ORDER BY COALESCE(i.invited_count, 0) DESC) AS position
+FROM users u
+LEFT JOIN invited i ON i.user_id = u.id
+LEFT JOIN earned e ON e.user_id = u.id
+ORDER BY invited_count DESC, invite_points DESC, u.id
+LIMIT sqlc.arg(row_limit) OFFSET sqlc.arg(row_offset);

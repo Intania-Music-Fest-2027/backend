@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"strconv"
@@ -18,7 +19,6 @@ type Config struct {
 	Env         string
 	Port        int
 	DatabaseURL string
-	CORSOrigins []string
 	FrontendURL string
 
 	SessionSecret      string
@@ -33,6 +33,16 @@ const (
 )
 
 func (c Config) IsProd() bool { return c.Env == EnvProd }
+
+func (c Config) CookiePolicy() (sameSite http.SameSite, secure bool) {
+	if c.IsProd() {
+		return http.SameSiteLaxMode, true
+	}
+	if u, err := url.Parse(c.GoogleRedirectURL); err == nil && u.Scheme == "https" {
+		return http.SameSiteNoneMode, true
+	}
+	return http.SameSiteLaxMode, false
+}
 
 func Load() (Config, error) { return LoadFrom(os.Getenv) }
 
@@ -57,11 +67,6 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	cfg.Port = n
 	if cfg.DatabaseURL == "" {
 		problems = append(problems, errors.New("DATABASE_URL is required"))
-	}
-	for _, o := range strings.Split(getenv("CORS_ORIGINS"), ",") {
-		if o = strings.TrimSpace(o); o != "" {
-			cfg.CORSOrigins = append(cfg.CORSOrigins, o)
-		}
 	}
 
 	cfg.FrontendURL = strings.TrimRight(get("FRONTEND_URL", ""), "/")
@@ -99,7 +104,7 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		}
 	}
 	if cfg.GoogleRedirectURL == "" && cfg.Env != EnvProd {
-		cfg.GoogleRedirectURL = "http://localhost:" + port + "/api/v1/auth/callback/google"
+		cfg.GoogleRedirectURL = "http://localhost:" + port + "/v1/auth/callback/google"
 	}
 
 	if len(problems) > 0 {

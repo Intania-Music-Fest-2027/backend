@@ -14,10 +14,10 @@ Both databases live on one Cloud SQL instance.
 ## How a release works
 
 1. **Migrate first (if the release has new migrations).** Run the **Migrate** workflow by hand. Choose `staging` or `production` and type `MIGRATE_STAGING` or `MIGRATE_PRODUCTION`. It makes a Cloud SQL backup, then runs `goose up` through the Cloud SQL Auth Proxy.
-   - Staging runs only from `development`.
-   - Production runs only from `main`, and needs approval from a required reviewer.
+   - Staging runs only from `development`. The environment branch rule enforces this. The other gate is the typed confirmation `MIGRATE_STAGING`. Nobody has to approve it.
+   - Production runs only from `main`. The environment branch rule enforces this. The other gate is the typed confirmation `MIGRATE_PRODUCTION`. Nobody has to approve it.
 2. **Staging.** Merge the pull request into `development`. The push deploys to staging.
-3. **Production.** Merge `development` into `main` with a pull request. The push starts **Deploy production**. A required reviewer approves it in GitHub, then it deploys.
+3. **Production.** Merge `development` into `main` with a pull request. The push starts **Deploy production**. It deploys at once. There is no approval step. The test job must pass before the deploy runs. Nothing in this repository forces a pull request review. A direct push to `main` also deploys production.
 
 A deploy runs the tests, builds the image, starts the new version with no traffic, checks `/readyz`, and moves traffic only if that check passes. If the check fails, traffic stays on the old version.
 
@@ -28,10 +28,9 @@ To roll back a bad deploy, open the Cloud Run console, go to the service, and se
 Do these steps in this order. GitHub only lets you run a manual workflow after the file exists on the default branch `main`.
 
 1. Merge the pull request into `development`. Staging deploys. Its database is still empty, so this is expected.
-2. Open and merge a pull request from `development` to `main`. **Deploy production** starts and waits for approval. Do not approve it yet.
+2. Open and merge a pull request from `development` to `main`. **Deploy production** starts and deploys at once. Its database is still empty, so this is expected too. Endpoints that use tables fail until Migrate runs.
 3. Run **Migrate** with target `staging` on branch `development`.
-4. Run **Migrate** with target `production` on branch `main`, and approve it.
-5. Approve the waiting **Deploy production** run.
+4. Run **Migrate** with target `production` on branch `main`.
 
 ## Workflows
 
@@ -39,7 +38,7 @@ Do these steps in this order. GitHub only lets you run a manual workflow after t
 |---|---|---|
 | `pr-checks.yml` | pull request to `development` or `main`, and called by the deploy workflows | `go vet`, `go test` (the tests apply every migration) |
 | `deploy-staging.yml` | push to `development`, or manual | Run checks, then call `deploy.yml` for `staging` |
-| `deploy-production.yml` | push to `main`, or manual | Run checks, then call `deploy.yml` for `production` (needs approval) |
+| `deploy-production.yml` | push to `main`, or manual | Run checks, then call `deploy.yml` for `production` |
 | `deploy.yml` | called by the two files above | Build, push the image, deploy a candidate, check `/readyz`, move traffic |
 | `migrate.yml` | manual, choose `staging` or `production` | Backup, then `goose up` |
 
@@ -51,9 +50,21 @@ Each deploy workflow has its own concurrency group. A running deploy is never ca
 
 ## Images
 
-The image is `<region>-docker.pkg.dev/<project>/<repository>/imf-backend`. A deploy pushes the image with the commit sha as tag. After traffic moves to the new version, the deploy adds the tag `staging-latest` or `prod-latest` to that same image. So the latest tag always points at the image that is live.
+The image is `<region>-docker.pkg.dev/<project>/<repository>/imf-backend`. A deploy pushes the image with the commit sha as tag. After traffic moves to the new version, the deploy adds the tag `staging-latest` or `prod-latest` to that same image. After a normal deploy, the latest tag points at the live image. A console rollback does not move it. If the tag step fails, the tag stays on the older image.
 
-The Artifact Registry cleanup policy keeps tags that start with `staging-latest` and `prod-latest`. Do not rename these tags.
+Cloud Run imports a copy of the image at deploy. It keeps the copy while a revision serves traffic. It does not pull the image from Artifact Registry again when it starts a new instance. So the live service keeps running even if the image is deleted from Artifact Registry. The `*-latest` tag protects the last deployed image from the cleanup policy, so you can redeploy it. Rollback targets are protected only by `keep-recent`. Google does not say that Cloud Run keeps the image copy of a revision with no traffic, so a rollback to a revision whose image is gone from Artifact Registry may fail.
+
+The cleanup policy of the repository (`GAR_REPOSITORY`, `imf` in this setup, mode Delete artifacts) has three rules:
+
+| Name | Type | Setting |
+|---|---|---|
+| `delete-old` | Conditional delete | Tag state Any, older than 14d |
+| `keep-recent` | Keep most recent versions | Keep count 10, no package prefix |
+| `keep-live` | Conditional keep | Tag state Tagged, tag prefixes `staging-latest`, `prod-latest` |
+
+A keep policy wins over a delete policy. Staging and production share the package `imf-backend`, so the 10 recent versions are counted across both environments. Before many deploys in a short time (for example before the event), raise the keep count to 20.
+
+Do not rename the `staging-latest` and `prod-latest` tags.
 
 ## Candidate URL
 
@@ -80,27 +91,33 @@ No other variable is used.
 Environment rules:
 
 - `staging`: deployment branch `development`.
-- `production`: deployment branch `main`, and Required reviewers. The reviewers are the approval gate for production deploys and production migrations.
+- `production`: deployment branch `main`. There is no Required reviewers rule. The repository is private, and on this GitHub plan Required reviewers work only for public repositories. A merge to `main` deploys production at once.
 
 ## Google Cloud setup
 
 One project, one region (`asia-southeast1`). All of this is created by hand in the console. Nothing here is managed by the workflows.
 
-- **Artifact Registry:** one Docker repository (its name is `GAR_REPOSITORY`). The cleanup policy keeps tags with the prefix `staging-latest` and `prod-latest`.
-- **Cloud SQL:** one PostgreSQL 18 instance with two databases, `imf_staging` and `imf_prod`. Each database has its own user, and that user owns the database.
+- **Artifact Registry:** one Docker repository (its name is `GAR_REPOSITORY`). The cleanup policy is described in the Images section.
+- **Cloud SQL:** one PostgreSQL 18 instance, `imf-db` (Enterprise edition, `db-f1-micro`), with two databases, `imf_staging` and `imf_prod`. Each database has its own user, and that user owns the database. The connection limit is shared by both databases. See [Connection budget](#connection-budget).
 - **Service accounts:**
   - `github-deployer`: Cloud Run Admin, Artifact Registry Writer, Cloud SQL Editor, Cloud SQL Client, and Service Account User on `api-runtime`.
+  - `github-deployer` also has the custom role `Artifact Registry Tag Mover`, which has one permission: `artifactregistry.tags.delete`. It is granted on the Artifact Registry repository only. Artifact Registry Writer cannot move an existing tag, and moving one needs this permission.
   - `api-runtime`: Cloud SQL Client. The Cloud Run services run as this account.
 - **Workload Identity Federation:** pool `github`, provider `github-actions`, restricted to this repository. `github-deployer` is the account the workflows act as.
 - **Cloud Run:** two services, `imf-backend-staging` and `imf-backend-prod`. All runtime config is set by hand in the console and is the source of truth: environment variables, service account, Cloud SQL connection, min and max instances, memory and public access. There is no Secret Manager.
   - Staging uses `APP_ENV=dev`. Production uses `APP_ENV=prod`.
   - Staging needs a real `SESSION_SECRET` and every other value too. With `APP_ENV=dev` the app does not check them. It falls back to a public dev secret and to localhost, and it starts without any error.
-  - `DATABASE_URL` in Cloud Run uses the Cloud SQL socket: `postgres://USER:PASS@/DB?host=/cloudsql/CONNECTION_NAME`.
+  - `DATABASE_URL` in Cloud Run uses the Cloud SQL socket: `postgres://USER:PASS@/DB?host=/cloudsql/CONNECTION_NAME&pool_max_conns=N`. Production uses `pool_max_conns=3` and staging uses `pool_max_conns=2`. If you replace `DATABASE_URL`, for example to change the password, keep `pool_max_conns` in the new URL.
+  - Max instances: 3 for production, 1 for staging. Min instances: 0 for both. Production has startup CPU boost on.
+  - Staging is used only during development. Keep traffic off staging during the event, because it shares the database with production.
   - `DATABASE_URL` in the GitHub environment (for Migrate) uses the proxy: `postgres://USER:PASS@127.0.0.1:5432/DB?sslmode=disable`. Migrate fails if `DB` is not `imf_staging` (staging) or `imf_prod` (production).
-  - Each service also needs `DATABASE_URL`, `SESSION_SECRET` (at least 32 characters, for example `openssl rand -base64 48`), `FRONTEND_URL`, `CORS_ORIGINS` and the `GOOGLE_*` values (see `.env.example`). `FRONTEND_URL` and the Google values are required in prod.
+  - Each service also needs `DATABASE_URL`, `SESSION_SECRET` (at least 32 characters, for example `openssl rand -base64 48`), `FRONTEND_URL` and the `GOOGLE_*` values (see `.env.example`). `FRONTEND_URL` and the Google values are required in prod.
   - The container listens on port 8080, the Cloud Run default. Do not change the port in the console.
   - After the first deploy, traffic is pinned to a revision. When you edit config in the Cloud Run console, keep "Serve this revision immediately" ticked. If you untick it, the new revision gets no traffic.
   - Changing `SESSION_SECRET` signs everyone out.
+  - Allowed origins are fixed in code, so there is no `CORS_ORIGINS` variable. If a service still has it, remove it in the Cloud Run console. See [Allowed origins](architecture.md#allowed-origins).
+  - Staging sets `GOOGLE_REDIRECT_URL` to an `https` URL, so its cookies are `Secure` with `SameSite=None`. Staging accepts requests from `localhost`, from subdomains of `intaniamusicfest.intania.org`, and from `https://imf-frontend-opal.vercel.app`. Production keeps `SameSite=Lax`.
+  - Staging login goes only through the Vercel staging frontend, `https://imf-frontend-opal.vercel.app`. It proxies `/v1/*` to staging, so set staging `FRONTEND_URL` to `https://imf-frontend-opal.vercel.app` and `GOOGLE_REDIRECT_URL` to `https://imf-frontend-opal.vercel.app/v1/auth/callback/google`, and add that redirect URI to the Google OAuth client. A frontend on `localhost` can't log in against staging: the login starts on the staging API host, but Google returns to the Vercel host, which doesn't have the `imf_oauth` cookie. For local work, run the backend locally (`make dev`).
 
 ## Shared instance warning
 
@@ -109,6 +126,27 @@ Staging and production share one Cloud SQL instance. A backup restore replaces t
 - The Migrate workflow makes a backup before every migration, for staging and for production.
 - If a **staging** migration fails, the log prints the backup id but no restore command. Fix forward with a new migration.
 - If a **production** migration fails, the log prints the restore command and a warning. A restore also rolls back the staging database and loses data written since the backup. Prefer fixing forward.
+
+## Connection budget
+
+Both services and Migrate share the connection limit of `imf-db`. Check these numbers before you change max instances, `pool_max_conns` or the Cloud SQL tier.
+
+| Use | Connections |
+|---|---|
+| `max_connections` (`db-f1-micro` default) | 25 |
+| `superuser_reserved_connections` | -3 |
+| `cloudsqladmin` (Cloud SQL's own connections) | -4 |
+| Usable by the apps and tools | 18 |
+| Production: 3 instances × `pool_max_conns=3` | 9 |
+| Staging: 1 instance × `pool_max_conns=2` | 2 |
+| Migrate and one `psql` session | 2 |
+| Spare | 5 |
+
+- The most a service can open is max instances × `pool_max_conns`. Without `pool_max_conns`, pgx uses the greater of 4 or the CPU count.
+- Keep a few connections spare. During a deploy, old and new instances can hold connections at the same time, and `cloudsqladmin` can open more during backups or maintenance.
+- When the limit is reached, new connections fail with `remaining connection slots are reserved`, and the request returns 500.
+- To see what is open now, run `SELECT usename, datname, count(*) FROM pg_stat_activity GROUP BY 1, 2;`. Rows with no user are Postgres background processes and do not count.
+- Changing the Cloud SQL machine type restarts the instance. Plan a few minutes of downtime, and do not do it on event day.
 
 ## Not done yet
 

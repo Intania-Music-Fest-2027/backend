@@ -9,6 +9,8 @@ Go modular monolith, vertical slices ("Clean-lite"). One service, one package pe
 - Go 1.27, module `github.com/Intania-Music-Fest-2027/backend`
 - chi v5 router, Huma v2 (`humachi` adapter). `/docs` and `/openapi.json` are served in dev only
 - PostgreSQL 18, pgx v5 (`pgxpool`)
+- Request timeout: `httpx.Timeout` gives every request a 10-second context deadline. `GET /v1/auth/callback/google` gets 20 seconds because it makes two Google calls (`requestTimeout` and `callbackTimeout` in `internal/app`). Both stay below the 30-second `WriteTimeout` in `cmd/api`. `/readyz` keeps its own 2-second ping.
+- Connect timeout: `pgx.NewPool` connects with a 5-second connect timeout when `DATABASE_URL` has no `connect_timeout` or sets it to `0`.
 - sqlc for queries. Generated code is committed
 - goose v3 for migrations: the CLI for real databases, the library only in `internal/apptest`
 - The `sqlc` and `goose` CLIs run through `make`, pinned by version in the Makefile. They are not in `go.mod`
@@ -49,17 +51,40 @@ Each feature is one package, `internal/feature/<module>/`. Create it only when y
   - top: signup, participants, dashboard, roles, attendance, ticket
 - Services that need the current time take a `clock.Clock` (`internal/infra/clock`) from `app.Deps`. `main` passes `clock.System{}`. `app.New` defaults a nil `Clock` to `clock.System{}`. Tests set a fixed time with `apptest.WithNow`. Only a service reads the clock. It passes the time to `rules.go`. No service uses the clock right now.
 - `main` and `internal/app` wire services with constructors. No globals for services.
-- Routes go under `/api/v1`. Admin routes go under `/api/v1/admin`. `/healthz` and `/readyz` are at the root.
+- Routes go under `/v1`. Admin routes go under `/v1/admin`. `/healthz` and `/readyz` are at the root.
 
 ## Sign-in and sessions
 
 Module `auth`. Google sign-in (OpenID Connect) is the only login.
 
-1. The browser opens `GET /api/v1/auth/google/login?account=student|other`. `student` asks Google for `@student.chula.ac.th` accounts only (`hd`), as a hint. The backend sets a 10-minute `imf_oauth` cookie (state, nonce, PKCE verifier) and redirects to Google.
-2. Google redirects to `GET /api/v1/auth/callback/google`. The backend checks the state, exchanges the code, and verifies the ID token. The account kind comes from the verified email, never from the button: `@student.chula.ac.th` is a student (faculty and class year from the student id), `@chula.ac.th` is a Chula staff account, anything else is external. Students get their user type from the student id; everyone else picks it on the sign-up form. A Chula email must come with the matching `hd` claim.
-3. A known user gets the `imf_session` cookie (7 days) and goes to `FRONTEND_URL/`. A new user whose round is open (the same rule as `POST /api/v1/signup`, `auth.SignUpRound`) gets the `imf_signup` cookie (30 minutes, holds the verified email) and goes to `FRONTEND_URL/register`. That page reads `GET /api/v1/signup/prefill` (email, student id, faculty, class year, and the user type to fix or pre-select) and posts the form to `POST /api/v1/signup` (see `users` in [db/schema.md](db/schema.md)). The form may carry `inviterCode` (the `ref` from an invite link); it is applied in the same transaction as the new user. Sign-up sets the session cookie and clears `imf_signup`. A new user whose round is not open gets no cookie and goes to `FRONTEND_URL/login?error=REGISTRATION_CLOSED`. Each step of a new user (`closed`, `to_form`, `signed_up`) adds a row to `signup_events` with `auth.RecordSignupEvent`, for stats (see [db/schema.md](db/schema.md#signup_events)). A failure goes to `FRONTEND_URL/login?error=CODE` (`LOGIN_FAILED`, `STUDENT_ID_INVALID` or `REGISTRATION_CLOSED`).
+1. The browser opens `GET /v1/auth/google/login?account=student|other`. `student` asks Google for `@student.chula.ac.th` accounts only (`hd`), as a hint. The backend sets a 10-minute `imf_oauth` cookie (state, nonce, PKCE verifier) and redirects to Google.
+2. Google redirects to `GET /v1/auth/callback/google`. The backend checks the state, exchanges the code, and verifies the ID token. The callback has a 20-second request deadline (see Stack). The account kind comes from the verified email, never from the button: `@student.chula.ac.th` is a student (faculty and class year from the student id), `@chula.ac.th` is a Chula staff account, anything else is external. Students get their user type from the student id; everyone else picks it on the sign-up form. A Chula email must come with the matching `hd` claim.
+3. A known user gets the `imf_session` cookie (7 days) and goes to `FRONTEND_URL/`. A new user whose round is open (the same rule as `POST /v1/signup`, `auth.SignUpRound`) gets the `imf_signup` cookie (30 minutes, holds the verified email) and goes to `FRONTEND_URL/register`. That page reads `GET /v1/signup/prefill` (email, student id, faculty, class year, and the user type to fix or pre-select) and posts the form to `POST /v1/signup` (see `users` in [db/schema.md](db/schema.md)). The form may carry `inviterCode` (the `ref` from an invite link); it is applied in the same transaction as the new user. Sign-up sets the session cookie and clears `imf_signup`. A new user whose round is not open gets no cookie and goes to `FRONTEND_URL/login?error=REGISTRATION_CLOSED`. Each step of a new user (`closed`, `to_form`, `signed_up`) adds a row to `signup_events` with `auth.RecordSignupEvent`, for stats (see [db/schema.md](db/schema.md#signup_events)). A failure goes to `FRONTEND_URL/login?error=CODE` (`LOGIN_FAILED`, `STUDENT_ID_INVALID` or `REGISTRATION_CLOSED`).
 
-- Cookies are HMAC-signed with `SESSION_SECRET`, `HttpOnly`, `SameSite=Lax`, and `Secure` in prod. Each cookie kind is signed with its own purpose, so one kind can't be used as another.
+- Cookies are HMAC-signed with `SESSION_SECRET` and `HttpOnly`. Each cookie kind is signed with its own purpose, so one kind can't be used as another.
+- `SameSite` and `Secure` come from `Config.CookiePolicy()` (`internal/infra/config`), and `app.New` passes them to `auth.Config`. All three cookies, and their clear cookies, use the same values:
+
+  | `APP_ENV` | Scheme of `GOOGLE_REDIRECT_URL` | `SameSite` | `Secure` |
+  |---|---|---|---|
+  | `prod` | any | `Lax` | yes |
+  | `dev` | `https` (staging) | `None` | yes |
+  | `dev` | `http` or unset (local) | `Lax` | no |
+
+  A dev backend on https gets `SameSite=None; Secure` cookies, so it also works when it is called from another site. Staging login goes only through the Vercel staging frontend, which proxies `/v1/*` to staging, so the browser sees those cookies as first-party (see [deploy.md](deploy.md)). A frontend on localhost can't log in against staging. Run the backend locally instead.
+
+## Allowed origins
+
+The allowed origins are fixed in code (`httpx.OriginAllowed` in `internal/infra/httpx`). There is no env variable.
+
+`https://imf-frontend-opal.vercel.app` is the Vercel staging frontend for the branch `development`. It is an exact match, never a `*.vercel.app` pattern, because anyone can create a `vercel.app` site.
+
+| `APP_ENV` | Allowed origins |
+|---|---|
+| `prod` | `https://intaniamusicfest.intania.org` |
+| `dev` | the prod origin, `http://localhost:<port>`, `https://<one label>.intaniamusicfest.intania.org`, and `https://imf-frontend-opal.vercel.app` |
+
+- CORS (`httpx.CORS`, go-chi/cors) uses `OriginAllowed` through `AllowOriginFunc`, with credentials allowed. A disallowed origin gets no `Access-Control-Allow-Origin` header.
+- `httpx.OriginCheck` runs right after CORS. For `POST`, `PUT`, `PATCH` and `DELETE`, a request that has an `Origin` header that is not allowed (including the literal `null`) gets 403 `FORBIDDEN`, and the handler does not run. A request with no `Origin` header (curl, server-to-server, tests) passes. `GET`, `HEAD` and `OPTIONS` are not checked.
 - The session holds only the user id. Read the role from the database when you need it.
 - Sessions are not stored, so logout only clears the cookie. A copied cookie stays valid until it expires.
 - `auth.Service.SessionMiddleware` (chi) reads the cookies on every request and puts the user id and the pending email in the context. It never rejects a request. Handlers read them with `auth.UserID(ctx)` and `auth.PendingEmail(ctx)` when they need the data. They do not use them as the access check.

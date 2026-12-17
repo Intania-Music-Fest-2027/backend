@@ -76,7 +76,7 @@ func TestGroups_OpenRanksAllGroupsWithTies(t *testing.T) {
 	seq++
 	insertUser(t, s.Pool, seq, "chula_student", "chula", "20", nil)
 
-	status, _, body := get(t, s, "/api/v1/rank/groups")
+	status, _, body := get(t, s, "/v1/rank/groups")
 	if status != http.StatusOK {
 		t.Fatalf("status %d, body %s", status, body)
 	}
@@ -164,18 +164,18 @@ func TestOpenAPI_ListsRankGroups(t *testing.T) {
 	if err := json.Unmarshal(body, &doc); err != nil {
 		t.Fatalf("decode openapi.json: %v", err)
 	}
-	op, ok := doc.Paths["/api/v1/rank/groups"]
+	op, ok := doc.Paths["/v1/rank/groups"]
 	if !ok {
-		t.Fatalf("openapi.json has no path /api/v1/rank/groups")
+		t.Fatalf("openapi.json has no path /v1/rank/groups")
 	}
 	if op.Get.OperationID != "rank-groups" || !slices.Contains(op.Get.Tags, "rank") {
 		t.Errorf("operation %q tags %v, want rank-groups and tag rank", op.Get.OperationID, op.Get.Tags)
 	}
 	if _, ok := op.Get.Responses["401"]; !ok {
-		t.Errorf("/api/v1/rank/groups has no 401 response in openapi.json")
+		t.Errorf("/v1/rank/groups has no 401 response in openapi.json")
 	}
 	if _, ok := op.Get.Responses["403"]; !ok {
-		t.Errorf("/api/v1/rank/groups has no 403 response in openapi.json")
+		t.Errorf("/v1/rank/groups has no 403 response in openapi.json")
 	}
 }
 
@@ -191,7 +191,7 @@ func setSettings(t *testing.T, pool *pgxpool.Pool, roundEngOpen, pageOpen bool) 
 
 func assertUnauthorized(t *testing.T, s *apptest.Server) {
 	t.Helper()
-	resp := s.Do(t, http.MethodGet, "/api/v1/rank/groups", nil)
+	resp := s.Do(t, http.MethodGet, "/v1/rank/groups", nil)
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
 	}
@@ -208,7 +208,7 @@ func signIn(t *testing.T, s *apptest.Server) {
 
 func assertRankClosed(t *testing.T, s *apptest.Server) {
 	t.Helper()
-	status, header, body := get(t, s, "/api/v1/rank/groups")
+	status, header, body := get(t, s, "/v1/rank/groups")
 	if status != http.StatusForbidden {
 		t.Fatalf("status %d, body %s", status, body)
 	}
@@ -294,7 +294,7 @@ func get(t *testing.T, s *apptest.Server, path string) (int, http.Header, []byte
 
 func getOpenRanking(t *testing.T, s *apptest.Server) []rankedGroup {
 	t.Helper()
-	status, _, body := get(t, s, "/api/v1/rank/groups")
+	status, _, body := get(t, s, "/v1/rank/groups")
 	if status != http.StatusOK {
 		t.Fatalf("status %d, body %s", status, body)
 	}

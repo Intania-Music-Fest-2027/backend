@@ -37,7 +37,8 @@ The hard rules in [AGENTS.md](../AGENTS.md) also apply. This file adds the detai
 
 - Create migrations with `make migration name=xxx` (sequential numbers). How they run: [deploy.md](deploy.md).
 - Seeds in `db/seeds/` are for local dev only. `make seed` runs them with goose `-no-versioning`, so they are not recorded in `goose_db_version`. Every run resets the data first.
-- Set the pool size in `DATABASE_URL` with `pool_max_conns`.
+- Set the pool size in `DATABASE_URL` with `pool_max_conns`. Not in code: each environment needs a different value. Current values and the math: [Connection budget](deploy.md#connection-budget).
+- Pass the request context to every database call. An API handler whose database call runs past its request deadline (10 seconds) returns 500 `INTERNAL_ERROR`. The Google OAuth callback has a 20-second deadline. Past it, the browser is redirected to `/login?error=LOGIN_FAILED`.
 - To turn a duplicate row into a client error, check `pgx.UniqueViolation(err)` (`internal/infra/pgx`). It returns the constraint name, so you can tell which unique key was hit.
 - Daily charts group by `Asia/Bangkok`.
 - Table and field meanings: [db/schema.md](db/schema.md).

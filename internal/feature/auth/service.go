@@ -29,7 +29,8 @@ const (
 
 type Config struct {
 	SessionSecret string
-	SecureCookies bool
+	SameSite      http.SameSite
+	Secure        bool
 }
 
 type Service struct {
@@ -37,11 +38,12 @@ type Service struct {
 	oidc     OIDC
 	settings *settings.Service
 	signer   signer
+	sameSite http.SameSite
 	secure   bool
 }
 
 func NewService(pool *pgxpool.Pool, oidc OIDC, settingsSvc *settings.Service, cfg Config) *Service {
-	return &Service{pool: pool, oidc: oidc, settings: settingsSvc, signer: signer{key: []byte(cfg.SessionSecret)}, secure: cfg.SecureCookies}
+	return &Service{pool: pool, oidc: oidc, settings: settingsSvc, signer: signer{key: []byte(cfg.SessionSecret)}, sameSite: cfg.SameSite, secure: cfg.Secure}
 }
 
 func (s *Service) StartLogin(studentAccount bool) (authURL string, oauth http.Cookie) {

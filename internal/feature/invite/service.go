@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Intania-Music-Fest-2027/backend/internal/db"
+	"github.com/Intania-Music-Fest-2027/backend/internal/feature/auth"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/points"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/apierr"
 )
@@ -47,6 +48,26 @@ type Summary struct {
 	InvitePoints    int64
 	Invited         bool
 	InviterNickname *string
+}
+
+type InviterPage struct {
+	Total    int64
+	Inviters []Inviter
+}
+
+type Inviter struct {
+	Rank         int64
+	UserID       uuid.UUID
+	FirstName    string
+	LastName     string
+	Nickname     *string
+	StudentID    *string
+	Year         *int
+	Faculty      *string
+	EngGroup     *string
+	UserType     string
+	InvitedCount int64
+	InvitePoints int64
 }
 
 func (s *Service) Apply(ctx context.Context, q *db.Queries, inviteeID uuid.UUID, rawCode string) (Result, error) {
@@ -146,7 +167,7 @@ func (s *Service) Preview(ctx context.Context, rawCode string) (Preview, error) 
 func (s *Service) Summary(ctx context.Context, userID uuid.UUID) (Summary, error) {
 	row, err := db.New(s.pool).GetInviteSummary(ctx, userID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return Summary{}, apierr.New(apierr.CodeNotRegistered, "The user has not signed up.")
+		return Summary{}, apierr.New(apierr.CodeUnauthorized, auth.AccountGoneDetail)
 	}
 	if err != nil {
 		return Summary{}, fmt.Errorf("get invite summary: %w", err)
@@ -159,6 +180,50 @@ func (s *Service) Summary(ctx context.Context, userID uuid.UUID) (Summary, error
 		Invited:         row.InviterID != nil,
 		InviterNickname: row.InviterNickname,
 	}, nil
+}
+
+func (s *Service) InviterRank(ctx context.Context, limit, offset int32) (InviterPage, error) {
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return InviterPage{}, fmt.Errorf("begin: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	q := db.New(tx)
+
+	total, err := q.CountInviterRank(ctx)
+	if err != nil {
+		return InviterPage{}, fmt.Errorf("count inviter rank: %w", err)
+	}
+	rows, err := q.ListInviterRank(ctx, db.ListInviterRankParams{RowLimit: limit, RowOffset: offset})
+	if err != nil {
+		return InviterPage{}, fmt.Errorf("list inviter rank: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return InviterPage{}, fmt.Errorf("commit: %w", err)
+	}
+
+	page := InviterPage{Total: total, Inviters: make([]Inviter, 0, len(rows))}
+	for _, r := range rows {
+		inv := Inviter{
+			Rank:         r.Position,
+			UserID:       r.ID,
+			FirstName:    r.FirstName,
+			LastName:     r.LastName,
+			Nickname:     r.Nickname,
+			StudentID:    r.StudentID,
+			Faculty:      r.Faculty,
+			EngGroup:     r.EngGroup,
+			UserType:     string(r.UserType),
+			InvitedCount: r.InvitedCount,
+			InvitePoints: r.InvitePoints,
+		}
+		if r.Year != nil {
+			y := int(*r.Year)
+			inv.Year = &y
+		}
+		page.Inviters = append(page.Inviters, inv)
+	}
+	return page, nil
 }
 
 func award(ctx context.Context, q *db.Queries, userID uuid.UUID, amount int32, source db.PointSource, refID uuid.UUID) error {

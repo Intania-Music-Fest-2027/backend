@@ -16,6 +16,7 @@ import (
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/dashboard"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/invite"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/me"
+	"github.com/Intania-Music-Fest-2027/backend/internal/feature/points"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/rank"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/settings"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/signup"
@@ -23,6 +24,11 @@ import (
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/clock"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/config"
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/httpx"
+)
+
+const (
+	requestTimeout  = 10 * time.Second
+	callbackTimeout = 20 * time.Second
 )
 
 type Deps struct {
@@ -41,9 +47,12 @@ func New(cfg config.Config, deps Deps) http.Handler {
 	r := chi.NewRouter()
 	r.Use(httpx.Logger(deps.Logger))
 	r.Use(httpx.Recoverer(deps.Logger))
-	r.Use(httpx.CORS(cfg.CORSOrigins))
+	r.Use(httpx.Timeout(requestTimeout, map[string]time.Duration{"/v1/auth/callback/google": callbackTimeout}))
+	r.Use(httpx.CORS(cfg.IsProd()))
+	r.Use(httpx.OriginCheck(cfg.IsProd()))
 	settingsSvc := settings.NewService(deps.Pool)
-	authSvc := auth.NewService(deps.Pool, deps.OIDC, settingsSvc, auth.Config{SessionSecret: cfg.SessionSecret, SecureCookies: cfg.IsProd()})
+	sameSite, secure := cfg.CookiePolicy()
+	authSvc := auth.NewService(deps.Pool, deps.OIDC, settingsSvc, auth.Config{SessionSecret: cfg.SessionSecret, SameSite: sameSite, Secure: secure})
 	r.Use(authSvc.SessionMiddleware)
 
 	r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
@@ -74,10 +83,10 @@ func apiConfig(cfg config.Config) huma.Config {
 
 func registerRoutes(cfg config.Config, api huma.API, deps Deps, authSvc *auth.Service, settingsSvc *settings.Service) {
 	root := authSvc.Group(api, auth.LevelNone)
-	public := authSvc.Group(api, auth.LevelNone, "/api/v1")
-	user := authSvc.Group(api, auth.LevelUser, "/api/v1")
-	pending := authSvc.Group(api, auth.LevelPending, "/api/v1")
-	admin := authSvc.Group(api, auth.LevelAdmin, "/api/v1/admin")
+	public := authSvc.Group(api, auth.LevelNone, "/v1")
+	user := authSvc.Group(api, auth.LevelUser, "/v1")
+	pending := authSvc.Group(api, auth.LevelPending, "/v1")
+	admin := authSvc.Group(api, auth.LevelAdmin, "/v1/admin")
 
 	inviteSvc := invite.NewService(deps.Pool, cfg.FrontendURL)
 
@@ -91,7 +100,9 @@ func registerRoutes(cfg config.Config, api huma.API, deps Deps, authSvc *auth.Se
 
 	signup.Register(pending, signup.NewService(deps.Pool, settingsSvc, inviteSvc), authSvc)
 
-	invite.Register(public, inviteSvc)
+	invite.Register(public, user, admin, inviteSvc)
+	points.Register(user, points.NewService(deps.Pool), auth.UserID)
+	settings.Register(public, admin, settingsSvc, auth.UserID)
 
 	dashboard.Register(admin, dashboard.NewService(deps.Pool))
 }

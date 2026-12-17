@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -19,7 +20,7 @@ const loginFailed = apptest.FrontendURL + "/login?error=LOGIN_FAILED"
 func TestLogin_RedirectsToGoogle(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
-	resp := s.Do(t, http.MethodGet, "/api/v1/auth/google/login", nil)
+	resp := s.Do(t, http.MethodGet, "/v1/auth/google/login", nil)
 	if resp.StatusCode != http.StatusFound {
 		t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
 	}
@@ -31,7 +32,7 @@ func TestLogin_RedirectsToGoogle(t *testing.T) {
 		t.Errorf("location %s, want a state and no hd", loc)
 	}
 	c := resp.Cookie("imf_oauth")
-	if c == nil || !c.HttpOnly || c.Path != "/api/v1/auth" || c.SameSite != http.SameSiteLaxMode {
+	if c == nil || !c.HttpOnly || c.Path != "/v1/auth" || c.SameSite != http.SameSiteLaxMode {
 		t.Errorf("oauth cookie %+v", c)
 	}
 }
@@ -39,7 +40,7 @@ func TestLogin_RedirectsToGoogle(t *testing.T) {
 func TestLogin_StudentAccountAsksGoogleForTheStudentDomain(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
-	resp := s.Do(t, http.MethodGet, "/api/v1/auth/google/login?account=student", nil)
+	resp := s.Do(t, http.MethodGet, "/v1/auth/google/login?account=student", nil)
 	loc, err := url.Parse(resp.Header.Get("Location"))
 	if err != nil {
 		t.Fatalf("parse location: %v", err)
@@ -52,7 +53,7 @@ func TestLogin_StudentAccountAsksGoogleForTheStudentDomain(t *testing.T) {
 func TestLogin_UnknownAccountType(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
-	resp := s.Do(t, http.MethodGet, "/api/v1/auth/google/login?account=admin", nil)
+	resp := s.Do(t, http.MethodGet, "/v1/auth/google/login?account=admin", nil)
 	if resp.StatusCode != http.StatusUnprocessableEntity {
 		t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
 	}
@@ -93,7 +94,7 @@ func TestCallback_StateMismatch(t *testing.T) {
 	s := apptest.NewServer(t)
 	state := s.StartGoogleLogin(t, "other")
 	q := url.Values{"code": {s.OIDC.Grant(t, state, verified("someone@gmail.com"))}, "state": {"forged-state"}}
-	resp := s.Do(t, http.MethodGet, "/api/v1/auth/callback/google?"+q.Encode(), nil)
+	resp := s.Do(t, http.MethodGet, "/v1/auth/callback/google?"+q.Encode(), nil)
 	assertRedirect(t, resp, loginFailed)
 }
 
@@ -110,7 +111,7 @@ func TestCallback_UserCancelledAtGoogle(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
 	state := s.StartGoogleLogin(t, "other")
-	resp := s.Do(t, http.MethodGet, "/api/v1/auth/callback/google?error=access_denied&state="+url.QueryEscape(state), nil)
+	resp := s.Do(t, http.MethodGet, "/v1/auth/callback/google?error=access_denied&state="+url.QueryEscape(state), nil)
 	assertRedirect(t, resp, loginFailed)
 }
 
@@ -119,7 +120,7 @@ func TestCallback_GoogleRejectsCode(t *testing.T) {
 	s := apptest.NewServer(t)
 	state := s.StartGoogleLogin(t, "other")
 	q := url.Values{"code": {"not-issued"}, "state": {state}}
-	resp := s.Do(t, http.MethodGet, "/api/v1/auth/callback/google?"+q.Encode(), nil)
+	resp := s.Do(t, http.MethodGet, "/v1/auth/callback/google?"+q.Encode(), nil)
 	assertRedirect(t, resp, loginFailed)
 }
 
@@ -157,7 +158,7 @@ func TestCallback_NewUserGoesToSignup(t *testing.T) {
 	if c := resp.Cookie("imf_signup"); c == nil || c.Value == "" || !c.HttpOnly {
 		t.Errorf("signup cookie %+v", c)
 	}
-	if me := s.Do(t, http.MethodGet, "/api/v1/me", nil); me.StatusCode != http.StatusUnauthorized {
+	if me := s.Do(t, http.MethodGet, "/v1/me", nil); me.StatusCode != http.StatusUnauthorized {
 		t.Errorf("GET /me status %d, want 401 before sign-up", me.StatusCode)
 	}
 	assertSignupEvents(t, s, "student to_form")
@@ -198,7 +199,7 @@ func TestCallback_KnownUserSignsIn(t *testing.T) {
 	if c := resp.Cookie("imf_session"); c == nil || c.Value == "" || !c.HttpOnly || c.MaxAge != 7*24*60*60 {
 		t.Errorf("session cookie %+v", c)
 	}
-	if me := s.Do(t, http.MethodGet, "/api/v1/me", nil); me.StatusCode != http.StatusOK {
+	if me := s.Do(t, http.MethodGet, "/v1/me", nil); me.StatusCode != http.StatusOK {
 		t.Errorf("GET /me status %d, body %s", me.StatusCode, me.Body)
 	}
 	assertSignupEvents(t, s)
@@ -219,7 +220,7 @@ func TestSession_TamperedCookieIsIgnored(t *testing.T) {
 			s.Client.Jar.SetCookies(u, []*http.Cookie{c})
 		}
 	}
-	resp := s.Do(t, http.MethodGet, "/api/v1/me", nil)
+	resp := s.Do(t, http.MethodGet, "/v1/me", nil)
 	if resp.StatusCode != http.StatusUnauthorized || resp.Code(t) != "UNAUTHORIZED" {
 		t.Errorf("status %d, body %s", resp.StatusCode, resp.Body)
 	}
@@ -230,14 +231,14 @@ func TestLogout(t *testing.T) {
 	s := apptest.NewServer(t)
 	s.SeedUser(t, "someone@gmail.com")
 	s.LoginAs(t, "someone@gmail.com")
-	resp := s.Do(t, http.MethodPost, "/api/v1/auth/logout", nil)
+	resp := s.Do(t, http.MethodPost, "/v1/auth/logout", nil)
 	if resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
 	}
 	if c := resp.Cookie("imf_session"); c == nil || c.MaxAge >= 0 {
 		t.Errorf("session cookie %+v, want it cleared", c)
 	}
-	if me := s.Do(t, http.MethodGet, "/api/v1/me", nil); me.StatusCode != http.StatusUnauthorized {
+	if me := s.Do(t, http.MethodGet, "/v1/me", nil); me.StatusCode != http.StatusUnauthorized {
 		t.Errorf("GET /me status %d after logout, want 401", me.StatusCode)
 	}
 }
@@ -245,9 +246,24 @@ func TestLogout(t *testing.T) {
 func TestLogout_WithoutSession(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
-	resp := s.Do(t, http.MethodPost, "/api/v1/auth/logout", nil)
+	resp := s.Do(t, http.MethodPost, "/v1/auth/logout", nil)
 	if resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
+	}
+}
+
+func TestCallback_GetsTwentySecondBudget(t *testing.T) {
+	t.Parallel()
+	s := apptest.NewServer(t)
+	state := s.StartGoogleLogin(t, "other")
+	start := time.Now()
+	s.FinishGoogleLogin(t, state, auth.Claims{Email: "someone@gmail.com", EmailVerified: true})
+	deadline := s.OIDC.ExchangeDeadline()
+	if deadline.IsZero() {
+		t.Fatal("Google exchange ran without a deadline")
+	}
+	if budget := deadline.Sub(start); budget < 18*time.Second || budget > 21*time.Second {
+		t.Errorf("callback budget %v, want about 20s", budget)
 	}
 }
 

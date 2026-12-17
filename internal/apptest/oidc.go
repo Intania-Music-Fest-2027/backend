@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/auth"
 )
@@ -15,9 +16,10 @@ import (
 const fakeGoogleAuthURL = "https://accounts.google.test/auth"
 
 type FakeOIDC struct {
-	mu       sync.Mutex
-	requests map[string]auth.AuthRequest
-	codes    map[string]fakeGrant
+	mu               sync.Mutex
+	requests         map[string]auth.AuthRequest
+	codes            map[string]fakeGrant
+	exchangeDeadline time.Time
 }
 
 type fakeGrant struct {
@@ -40,9 +42,10 @@ func (f *FakeOIDC) AuthCodeURL(a auth.AuthRequest) string {
 	return fakeGoogleAuthURL + "?" + q.Encode()
 }
 
-func (f *FakeOIDC) Exchange(_ context.Context, code string, a auth.AuthRequest) (auth.Claims, error) {
+func (f *FakeOIDC) Exchange(ctx context.Context, code string, a auth.AuthRequest) (auth.Claims, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.exchangeDeadline, _ = ctx.Deadline()
 	grant, ok := f.codes[code]
 	if !ok {
 		return auth.Claims{}, errors.New("fake google: unknown code")
@@ -52,6 +55,12 @@ func (f *FakeOIDC) Exchange(_ context.Context, code string, a auth.AuthRequest) 
 		return auth.Claims{}, errors.New("fake google: code was issued for another request")
 	}
 	return grant.claims, nil
+}
+
+func (f *FakeOIDC) ExchangeDeadline() time.Time {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.exchangeDeadline
 }
 
 func (f *FakeOIDC) Grant(t testing.TB, state string, claims auth.Claims) string {
@@ -69,7 +78,7 @@ func (f *FakeOIDC) Grant(t testing.TB, state string, claims auth.Claims) string 
 
 func (s *Server) StartGoogleLogin(t testing.TB, account string) (state string) {
 	t.Helper()
-	resp := s.Do(t, http.MethodGet, "/api/v1/auth/google/login?account="+account, nil)
+	resp := s.Do(t, http.MethodGet, "/v1/auth/google/login?account="+account, nil)
 	if resp.StatusCode != http.StatusFound {
 		t.Fatalf("login: status %d", resp.StatusCode)
 	}
@@ -84,7 +93,7 @@ func (s *Server) FinishGoogleLogin(t testing.TB, state string, claims auth.Claim
 	t.Helper()
 	code := s.OIDC.Grant(t, state, claims)
 	q := url.Values{"code": {code}, "state": {state}}
-	return s.Do(t, http.MethodGet, "/api/v1/auth/callback/google?"+q.Encode(), nil)
+	return s.Do(t, http.MethodGet, "/v1/auth/callback/google?"+q.Encode(), nil)
 }
 
 func (s *Server) GoogleLogin(t testing.TB, claims auth.Claims) *Response {

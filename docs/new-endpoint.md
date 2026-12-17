@@ -2,7 +2,7 @@
 
 This guide walks through one endpoint from the route to the database. The rules behind it are in [architecture.md](architecture.md). The hard rules in [AGENTS.md](../AGENTS.md) also apply.
 
-The example is **"redeem a code for points"**: `POST /api/v1/codes/redeem`. It touches every layer: input checks, a transaction, a row lock, pure rules, another module's service, and error codes.
+The example is **"redeem a code for points"**: `POST /v1/codes/redeem`. It touches every layer: input checks, a transaction, a row lock, pure rules, another module's service, and error codes.
 
 > The code below is a sketch. It shows the shape, not final code. Names from sqlc are close to what it generates, but check `internal/db` after `make sqlc`.
 
@@ -26,7 +26,8 @@ Why no repository interface: sqlc already gives a typed, tested data layer, and 
 
 ```
 HTTP request
-  → chi router + middleware (logger, recoverer, CORS)          internal/app, internal/infra/httpx
+  → chi router + middleware (logger, recoverer, CORS, origin    internal/app, internal/infra/httpx
+    check: 403 for a POST, PUT, PATCH or DELETE with a bad Origin)
   → operation middleware: access level, 401 or 403 if denied    internal/feature/auth/access.go
   → Huma: decode JSON, validate input tags, 422 if invalid      routes.go (input struct)
   → handler: call the service, return its result or error       routes.go
@@ -270,12 +271,12 @@ func Register(user huma.API, svc *Service) {
 
 Points to notice:
 
-- **Paths.** `user` is a Huma group with the prefix `/api/v1`, so the path `/codes/redeem` becomes `/api/v1/codes/redeem`. Admin routes are on the `admin` group (`/api/v1/admin`).
+- **Paths.** `user` is a Huma group with the prefix `/v1`, so the path `/codes/redeem` becomes `/v1/codes/redeem`. Admin routes are on the `admin` group (`/v1/admin`).
 - **Error shape.** An apierr error gives `application/problem+json` with its `code` and its status. Any other error becomes a 500 `INTERNAL_ERROR` with a generic detail and no `errors`. Its text is never sent to the client. The server logs `unhandled_error` with the error type and, for a database error, the SQLSTATE and constraint. The message is not logged. In a 4xx response, a plain error is dropped too. Only `huma.ErrorDetail` entries reach the client, for example one per invalid field (see `Install` in `internal/infra/apierr/apierr.go`).
 - **The group sets who may call the endpoint.** `registerRoutes` in `app.go` creates one group per access level with `authSvc.Group(api, level, prefix)` and gives each module the group that matches its routes. Pick the group in `app.go`:
   - `public` (`auth.LevelNone`): anyone (the Google login and callback, logout). `root` has no prefix and holds health.
   - `user` (`auth.LevelUser`): a signed-in user (session cookie).
-  - `admin` (`auth.LevelAdmin`, `/api/v1/admin`): an admin.
+  - `admin` (`auth.LevelAdmin`, `/v1/admin`): an admin.
   - `pending` (`auth.LevelPending`): passed Google but not signed up yet (the `imf_signup` cookie).
 
   A module with routes at two levels takes two groups. The group runs the check before Huma parses the body, so the handler does not check auth. It still calls `auth.UserID(ctx)` when it needs the id. The group adds the 401 and 403 docs of its level, so do not list them. If you register a route outside these groups, `auth.CheckAccess` stops the server at startup.
@@ -298,7 +299,7 @@ Build the services with constructors, then register the routes. No global variab
 
 ```go
 func registerRoutes(cfg config.Config, api huma.API, deps Deps, authSvc *auth.Service) {
-	user := authSvc.Group(api, auth.LevelUser, "/api/v1")
+	user := authSvc.Group(api, auth.LevelUser, "/v1")
 
 	pointsSvc := points.NewService(deps.Pool)
 	codes.Register(user, codes.NewService(deps.Pool, pointsSvc))
@@ -315,7 +316,7 @@ package codes_test
 func TestRedeem_OK(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
-	resp, err := s.Client.Post(s.URL+"/api/v1/codes/redeem", "application/json",
+	resp, err := s.Client.Post(s.URL+"/v1/codes/redeem", "application/json",
 		strings.NewReader(`{"code":"IMF888"}`))
 	if err != nil {
 		t.Fatal(err)

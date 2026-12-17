@@ -35,7 +35,7 @@ type Response struct {
 	Body       []byte
 }
 
-type Option func(*app.Deps)
+type Option func(*app.Deps, *config.Config)
 
 type fixedClock time.Time
 
@@ -44,8 +44,20 @@ func (c fixedClock) Now() time.Time {
 }
 
 func WithNow(now time.Time) Option {
-	return func(d *app.Deps) {
+	return func(d *app.Deps, _ *config.Config) {
 		d.Clock = fixedClock(now)
+	}
+}
+
+func WithEnv(env string) Option {
+	return func(_ *app.Deps, cfg *config.Config) {
+		cfg.Env = env
+	}
+}
+
+func WithGoogleRedirectURL(u string) Option {
+	return func(_ *app.Deps, cfg *config.Config) {
+		cfg.GoogleRedirectURL = u
 	}
 }
 
@@ -69,7 +81,7 @@ func NewServer(t testing.TB, opts ...Option) *Server {
 	oidc := newFakeOIDC()
 	deps := app.Deps{Pool: pool, Logger: slog.New(slog.DiscardHandler), Clock: clock.System{}, OIDC: oidc}
 	for _, opt := range opts {
-		opt(&deps)
+		opt(&deps, &cfg)
 	}
 	srv := httptest.NewServer(app.New(cfg, deps))
 	t.Cleanup(srv.Close)
@@ -89,6 +101,11 @@ func NewServer(t testing.TB, opts ...Option) *Server {
 
 func (s *Server) Do(t testing.TB, method, path string, body any) *Response {
 	t.Helper()
+	return s.DoWithHeader(t, method, path, body, nil)
+}
+
+func (s *Server) DoWithHeader(t testing.TB, method, path string, body any, header http.Header) *Response {
+	t.Helper()
 	var reader io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -103,6 +120,9 @@ func (s *Server) Do(t testing.TB, method, path string, body any) *Response {
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	for k, v := range header {
+		req.Header[k] = v
 	}
 	resp, err := s.Client.Do(req)
 	if err != nil {
