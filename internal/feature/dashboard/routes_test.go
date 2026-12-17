@@ -59,24 +59,24 @@ func TestDashboard_Empty(t *testing.T) {
 
 	got := getDashboard(t, s)
 
-	if got.Total != 0 || got.Invited != 0 {
-		t.Errorf("total %d invited %d, want 0 and 0", got.Total, got.Invited)
+	if got.Total != 1 || got.Invited != 0 {
+		t.Errorf("total %d invited %d, want 1 and 0", got.Total, got.Invited)
 	}
 	if got.Target != 12000 {
 		t.Errorf("target %d, want the default 12000", got.Target)
 	}
-	wantGender := []bucket{{"male", 0}, {"female", 0}, {"lgbtq", 0}, {"unspecified", 0}}
+	wantGender := []bucket{{"male", 0}, {"female", 0}, {"lgbtq", 0}, {"unspecified", 1}}
 	if !slices.Equal(got.ByGender, wantGender) {
 		t.Errorf("by_gender %v, want %v", got.ByGender, wantGender)
 	}
-	if want := []bucket{{"none", 0}}; !slices.Equal(got.ByYear, want) {
+	if want := []bucket{{"none", 1}}; !slices.Equal(got.ByYear, want) {
 		t.Errorf("by_year %v, want %v", got.ByYear, want)
 	}
-	if want := []bucket{{"none", 0}}; !slices.Equal(got.ByFaculty, want) {
+	if want := []bucket{{"none", 1}}; !slices.Equal(got.ByFaculty, want) {
 		t.Errorf("by_faculty %v, want %v", got.ByFaculty, want)
 	}
-	if got.Daily == nil || len(got.Daily) != 0 {
-		t.Errorf("daily %v, want an empty array", got.Daily)
+	if want := []dayCount{{"2026-12-01", 1}}; !slices.Equal(got.Daily, want) {
+		t.Errorf("daily %v, want %v", got.Daily, want)
 	}
 }
 
@@ -156,7 +156,7 @@ func TestDashboard_AccountDeleted(t *testing.T) {
 	}
 }
 
-func TestDashboard_CountsOnlyRoleUser(t *testing.T) {
+func TestDashboard_CountsEveryRole(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
 	signIn(t, s, "admin")
@@ -169,19 +169,19 @@ func TestDashboard_CountsOnlyRoleUser(t *testing.T) {
 
 	got := getDashboard(t, s)
 
-	if got.Total != 1 || got.Invited != 0 {
-		t.Errorf("total %d invited %d, want 1 and 0", got.Total, got.Invited)
+	if got.Total != 6 || got.Invited != 2 {
+		t.Errorf("total %d invited %d, want 6 and 2", got.Total, got.Invited)
 	}
-	if want := []bucket{{"male", 1}, {"female", 0}, {"lgbtq", 0}, {"unspecified", 0}}; !slices.Equal(got.ByGender, want) {
+	if want := []bucket{{"male", 3}, {"female", 1}, {"lgbtq", 1}, {"unspecified", 1}}; !slices.Equal(got.ByGender, want) {
 		t.Errorf("by_gender %v, want %v", got.ByGender, want)
 	}
-	if want := []bucket{{"1", 1}, {"none", 0}}; !slices.Equal(got.ByYear, want) {
+	if want := []bucket{{"1", 1}, {"2", 1}, {"3", 1}, {"none", 3}}; !slices.Equal(got.ByYear, want) {
 		t.Errorf("by_year %v, want %v", got.ByYear, want)
 	}
-	if want := []bucket{{"21", 1}, {"none", 0}}; !slices.Equal(got.ByFaculty, want) {
+	if want := []bucket{{"20", 1}, {"21", 2}, {"none", 3}}; !slices.Equal(got.ByFaculty, want) {
 		t.Errorf("by_faculty %v, want %v", got.ByFaculty, want)
 	}
-	want := []dayCount{{"2027-01-02", 1}}
+	want := []dayCount{{"2026-12-01", 1}, {"2027-01-01", 3}, {"2027-01-02", 2}}
 	if !slices.Equal(got.Daily, want) {
 		t.Errorf("daily %v, want %v", got.Daily, want)
 	}
@@ -203,11 +203,11 @@ func TestDashboard_InvitedCount(t *testing.T) {
 
 	got := getDashboard(t, s)
 
-	if got.Total != 5 {
-		t.Errorf("total %d, want 5", got.Total)
+	if got.Total != 9 {
+		t.Errorf("total %d, want 9", got.Total)
 	}
-	if got.Invited != 3 {
-		t.Errorf("invited %d, want 3", got.Invited)
+	if got.Invited != 4 {
+		t.Errorf("invited %d, want 4", got.Invited)
 	}
 }
 
@@ -222,12 +222,12 @@ func TestDashboard_Genders(t *testing.T) {
 
 	got := getDashboard(t, s)
 
-	want := []bucket{{"male", 1}, {"female", 2}, {"lgbtq", 0}, {"unspecified", 3}}
+	want := []bucket{{"male", 1}, {"female", 2}, {"lgbtq", 0}, {"unspecified", 4}}
 	if !slices.Equal(got.ByGender, want) {
 		t.Errorf("by_gender %v, want %v", got.ByGender, want)
 	}
-	if got.Total != 6 {
-		t.Errorf("total %d, want 6", got.Total)
+	if got.Total != 7 {
+		t.Errorf("total %d, want 7", got.Total)
 	}
 }
 
@@ -247,16 +247,16 @@ func TestDashboard_YearAndFacultyBuckets(t *testing.T) {
 
 	got := getDashboard(t, s)
 
-	wantYear := []bucket{{"1", 1}, {"2", 3}, {"10", 1}, {"none", 3}}
+	wantYear := []bucket{{"1", 1}, {"2", 3}, {"10", 1}, {"none", 4}}
 	if !slices.Equal(got.ByYear, wantYear) {
 		t.Errorf("by_year %v, want %v", got.ByYear, wantYear)
 	}
-	wantFaculty := []bucket{{"02", 1}, {"20", 2}, {"21", 3}, {"none", 2}}
+	wantFaculty := []bucket{{"02", 1}, {"20", 2}, {"21", 3}, {"none", 3}}
 	if !slices.Equal(got.ByFaculty, wantFaculty) {
 		t.Errorf("by_faculty %v, want %v", got.ByFaculty, wantFaculty)
 	}
-	if got.Total != 8 {
-		t.Fatalf("total %d, want 8", got.Total)
+	if got.Total != 9 {
+		t.Fatalf("total %d, want 9", got.Total)
 	}
 	if sum(got.ByYear) != got.Total || sum(got.ByFaculty) != got.Total || sum(got.ByGender) != got.Total {
 		t.Errorf("breakdowns do not sum to total %d: year %d, faculty %d, gender %d",
@@ -275,7 +275,7 @@ func TestDashboard_DailyUsesBangkokDays(t *testing.T) {
 
 	got := getDashboard(t, s)
 
-	want := []dayCount{{"2027-01-05", 1}, {"2027-01-06", 2}}
+	want := []dayCount{{"2026-12-01", 1}, {"2027-01-05", 1}, {"2027-01-06", 2}}
 	if !slices.Equal(got.Daily, want) {
 		t.Errorf("daily %v, want %v", got.Daily, want)
 	}
@@ -292,12 +292,12 @@ func TestDashboard_DailyLeavesOutDaysWithoutSignups(t *testing.T) {
 
 	got := getDashboard(t, s)
 
-	want := []dayCount{{"2027-01-01", 2}, {"2027-01-04", 1}}
+	want := []dayCount{{"2026-12-01", 1}, {"2027-01-01", 2}, {"2027-01-04", 1}}
 	if !slices.Equal(got.Daily, want) {
 		t.Errorf("daily %v, want %v", got.Daily, want)
 	}
-	if got.Total != 3 || sumDays(got.Daily) != got.Total {
-		t.Errorf("total %d, daily sums to %d, want both 3", got.Total, sumDays(got.Daily))
+	if got.Total != 4 || sumDays(got.Daily) != got.Total {
+		t.Errorf("total %d, daily sums to %d, want both 4", got.Total, sumDays(got.Daily))
 	}
 }
 
@@ -313,7 +313,7 @@ func TestDashboard_DailyIsAscending(t *testing.T) {
 
 	got := getDashboard(t, s)
 
-	want := []dayCount{{"2027-01-02", 2}, {"2027-01-05", 1}, {"2027-01-09", 1}}
+	want := []dayCount{{"2026-12-01", 1}, {"2027-01-02", 2}, {"2027-01-05", 1}, {"2027-01-09", 1}}
 	if !slices.Equal(got.Daily, want) {
 		t.Errorf("daily %v, want %v", got.Daily, want)
 	}
@@ -338,7 +338,7 @@ func signIn(t *testing.T, s *apptest.Server, role string) {
 	t.Helper()
 	email := role + "@example.com"
 	s.SeedUser(t, email)
-	if _, err := s.Pool.Exec(context.Background(), "UPDATE users SET role = $1::role WHERE email = $2", role, email); err != nil {
+	if _, err := s.Pool.Exec(context.Background(), "UPDATE users SET role = $1::role, created_at = $2 WHERE email = $3", role, utc(2026, 12, 1, 5, 0), email); err != nil {
 		t.Fatalf("set role %s: %v", role, err)
 	}
 	s.LoginAs(t, email)

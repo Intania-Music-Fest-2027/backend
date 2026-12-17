@@ -14,7 +14,6 @@ import (
 const countDashboardByDay = `-- name: CountDashboardByDay :many
 SELECT (created_at AT TIME ZONE 'Asia/Bangkok')::date AS day, count(*) AS members
 FROM users
-WHERE role = 'user'
 GROUP BY 1
 ORDER BY 1
 `
@@ -47,7 +46,6 @@ func (q *Queries) CountDashboardByDay(ctx context.Context) ([]CountDashboardByDa
 const countDashboardByFaculty = `-- name: CountDashboardByFaculty :many
 SELECT faculty, count(*) AS members
 FROM users
-WHERE role = 'user'
 GROUP BY faculty
 `
 
@@ -79,7 +77,6 @@ func (q *Queries) CountDashboardByFaculty(ctx context.Context) ([]CountDashboard
 const countDashboardByGender = `-- name: CountDashboardByGender :many
 SELECT gender, count(*) AS members
 FROM users
-WHERE role = 'user'
 GROUP BY gender
 `
 
@@ -111,7 +108,6 @@ func (q *Queries) CountDashboardByGender(ctx context.Context) ([]CountDashboardB
 const countDashboardByYear = `-- name: CountDashboardByYear :many
 SELECT year, count(*) AS members
 FROM users
-WHERE role = 'user'
 GROUP BY year
 `
 
@@ -143,7 +139,6 @@ func (q *Queries) CountDashboardByYear(ctx context.Context) ([]CountDashboardByY
 const countDashboardTotals = `-- name: CountDashboardTotals :one
 SELECT count(*) AS total, count(invited_by) AS invited
 FROM users
-WHERE role = 'user'
 `
 
 type CountDashboardTotalsRow struct {
