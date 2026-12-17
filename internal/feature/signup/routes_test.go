@@ -356,6 +356,68 @@ func TestSignup_BadInviterCode(t *testing.T) {
 	}
 }
 
+func TestSignup_InviterCodeLastUse(t *testing.T) {
+	t.Parallel()
+	s := apptest.NewServer(t)
+	openRounds(t, s, "round_eng_open")
+	inviterID, inviterCode := seedInviter(t, s)
+	seedInvitees(t, s, inviterID, 99)
+	startSignup(t, s, engEmail)
+
+	form := engForm()
+	form["inviterCode"] = inviterCode
+	resp := s.Do(t, http.MethodPost, "/v1/signup", form)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
+	}
+	if got := countInvitees(t, s, inviterID); got != 100 {
+		t.Errorf("invitees %d, want 100", got)
+	}
+	userID, _ := readUser(t, s, engEmail)
+	want := []point{
+		{userID: userID, amount: 1, source: "invitee", refID: inviterID},
+		{userID: inviterID, amount: 1, source: "inviter", refID: userID},
+	}
+	if got := readPoints(t, s); !slices.Equal(got, want) {
+		t.Errorf("points %+v, want %+v", got, want)
+	}
+}
+
+func TestSignup_InviterCodeLimitReached(t *testing.T) {
+	t.Parallel()
+	s := apptest.NewServer(t)
+	openRounds(t, s, "round_eng_open")
+	inviterID, inviterCode := seedInviter(t, s)
+	seedInvitees(t, s, inviterID, 100)
+	startSignup(t, s, engEmail)
+
+	form := engForm()
+	form["inviterCode"] = inviterCode
+	resp := s.Do(t, http.MethodPost, "/v1/signup", form)
+	if resp.StatusCode != http.StatusConflict || resp.Code(t) != "INVITE_LIMIT_REACHED" {
+		t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
+	}
+	var exists bool
+	if err := s.Pool.QueryRow(context.Background(), "SELECT EXISTS (SELECT 1 FROM users WHERE email = $1)", engEmail).Scan(&exists); err != nil {
+		t.Fatalf("read user: %v", err)
+	}
+	if exists {
+		t.Error("user created by a failed sign-up")
+	}
+	if c := resp.Cookie("imf_session"); c != nil {
+		t.Errorf("session cookie %+v, want none", c)
+	}
+	if got := countInvitees(t, s, inviterID); got != 100 {
+		t.Errorf("invitees %d, want 100", got)
+	}
+	if got := readPoints(t, s); len(got) != 0 {
+		t.Errorf("points %+v, want none", got)
+	}
+	if retry := s.Do(t, http.MethodPost, "/v1/signup", engForm()); retry.StatusCode != http.StatusCreated {
+		t.Errorf("retry without a code: status %d, body %s", retry.StatusCode, retry.Body)
+	}
+}
+
 func TestSignup_InviteCodeClash(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -443,6 +505,28 @@ func readUser(t *testing.T, s *apptest.Server, email string) (uuid.UUID, *uuid.U
 		t.Fatalf("read user: %v", err)
 	}
 	return id, invitedBy
+}
+
+func seedInvitees(t *testing.T, s *apptest.Server, inviterID uuid.UUID, n int) {
+	t.Helper()
+	_, err := s.Pool.Exec(context.Background(), `
+INSERT INTO users (email, user_type, user_type_other, first_name, last_name, phone, gender, invite_code, round, invited_by, role)
+SELECT 'invitee' || i || '@gmail.com', 'other', 'Test', 'Test', 'User', '0812345678', 'unspecified',
+       'Z' || lpad(i::text, 5, '0'), 'external', $1,
+       (ARRAY['user', 'staff', 'admin'])[1 + i % 3]::role
+FROM generate_series(1, $2::int) AS i`, inviterID, n)
+	if err != nil {
+		t.Fatalf("seed invitees: %v", err)
+	}
+}
+
+func countInvitees(t *testing.T, s *apptest.Server, inviterID uuid.UUID) int {
+	t.Helper()
+	var n int
+	if err := s.Pool.QueryRow(context.Background(), "SELECT count(*) FROM users WHERE invited_by = $1", inviterID).Scan(&n); err != nil {
+		t.Fatalf("count invitees: %v", err)
+	}
+	return n
 }
 
 func seedInviter(t *testing.T, s *apptest.Server) (uuid.UUID, string) {

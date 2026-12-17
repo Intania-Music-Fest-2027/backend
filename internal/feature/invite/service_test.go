@@ -232,6 +232,55 @@ func TestApply_ConcurrentForSameUserOnlyOneWins(t *testing.T) {
 	}
 }
 
+func TestApply_ConcurrentOnLastSlotsNeverPassesTheLimit(t *testing.T) {
+	t.Parallel()
+	svc, pool := newService(t)
+	const free, n = 2, 8
+	inviter := insertUser(t, pool, 1, false)
+	if _, err := pool.Exec(context.Background(), `
+INSERT INTO users (email, user_type, user_type_other, first_name, last_name, phone, gender, invite_code, round, invited_by, role)
+SELECT 'full' || i || '@example.com', 'other', 'Friend', 'Test', 'User', '0812345678', 'unspecified',
+       'Z' || lpad(i::text, 5, '0'), 'external', $1, (ARRAY['user', 'staff', 'admin'])[1 + i % 3]::role
+FROM generate_series(1, $2::int) AS i`, inviter.ID, invite.MaxInvitees-free); err != nil {
+		t.Fatalf("seed invitees: %v", err)
+	}
+	invitees := make([]user, n)
+	for i := range n {
+		invitees[i] = insertUser(t, pool, i+2, false)
+	}
+
+	var wg sync.WaitGroup
+	errs := make([]error, n)
+	for i := range n {
+		wg.Go(func() {
+			_, errs[i] = apply(svc, pool, invitees[i].ID, inviter.Code)
+		})
+	}
+	wg.Wait()
+
+	wins := 0
+	for _, err := range errs {
+		if err == nil {
+			wins++
+			continue
+		}
+		wantCode(t, err, apierr.CodeInviteLimitReached)
+	}
+	if wins != free {
+		t.Errorf("wins = %d, want %d", wins, free)
+	}
+	var invited int
+	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM users WHERE invited_by = $1`, inviter.ID).Scan(&invited); err != nil {
+		t.Fatal(err)
+	}
+	if invited != invite.MaxInvitees {
+		t.Errorf("invitees = %d, want %d", invited, invite.MaxInvitees)
+	}
+	if got := countPoints(t, pool); got != free*2 {
+		t.Errorf("point rows = %d, want %d", got, free*2)
+	}
+}
+
 func TestApply_MutualInvitesDoNotBlockEachOther(t *testing.T) {
 	t.Parallel()
 	svc, pool := newService(t)

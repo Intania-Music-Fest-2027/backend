@@ -3,6 +3,12 @@ SELECT id, nickname, user_type
 FROM users
 WHERE invite_code = $1;
 
+-- name: LockInviteCode :exec
+SELECT pg_advisory_xact_lock(hashtextextended(@code::text, 0));
+
+-- name: CountInvitees :one
+SELECT count(*) FROM users WHERE invited_by = $1;
+
 -- name: LockUserForInvite :one
 SELECT invited_by
 FROM users
