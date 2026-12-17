@@ -98,7 +98,7 @@ Environment rules:
 One project, one region (`asia-southeast1`). All of this is created by hand in the console. Nothing here is managed by the workflows.
 
 - **Artifact Registry:** one Docker repository (its name is `GAR_REPOSITORY`). The cleanup policy is described in the Images section.
-- **Cloud SQL:** one PostgreSQL 18 instance with two databases, `imf_staging` and `imf_prod`. Each database has its own user, and that user owns the database.
+- **Cloud SQL:** one PostgreSQL 18 instance, `imf-db` (Enterprise edition, `db-f1-micro`), with two databases, `imf_staging` and `imf_prod`. Each database has its own user, and that user owns the database. The connection limit is shared by both databases. See [Connection budget](#connection-budget).
 - **Service accounts:**
   - `github-deployer`: Cloud Run Admin, Artifact Registry Writer, Cloud SQL Editor, Cloud SQL Client, and Service Account User on `api-runtime`.
   - `github-deployer` also has the custom role `Artifact Registry Tag Mover`, which has one permission: `artifactregistry.tags.delete`. It is granted on the Artifact Registry repository only. Artifact Registry Writer cannot move an existing tag, and moving one needs this permission.
@@ -107,7 +107,9 @@ One project, one region (`asia-southeast1`). All of this is created by hand in t
 - **Cloud Run:** two services, `imf-backend-staging` and `imf-backend-prod`. All runtime config is set by hand in the console and is the source of truth: environment variables, service account, Cloud SQL connection, min and max instances, memory and public access. There is no Secret Manager.
   - Staging uses `APP_ENV=dev`. Production uses `APP_ENV=prod`.
   - Staging needs a real `SESSION_SECRET` and every other value too. With `APP_ENV=dev` the app does not check them. It falls back to a public dev secret and to localhost, and it starts without any error.
-  - `DATABASE_URL` in Cloud Run uses the Cloud SQL socket: `postgres://USER:PASS@/DB?host=/cloudsql/CONNECTION_NAME`.
+  - `DATABASE_URL` in Cloud Run uses the Cloud SQL socket: `postgres://USER:PASS@/DB?host=/cloudsql/CONNECTION_NAME&pool_max_conns=N`. Production uses `pool_max_conns=3` and staging uses `pool_max_conns=2`. If you replace `DATABASE_URL`, for example to change the password, keep `pool_max_conns` in the new URL.
+  - Max instances: 3 for production, 1 for staging. Min instances: 0 for both. Production has startup CPU boost on.
+  - Staging is used only during development. Keep traffic off staging during the event, because it shares the database with production.
   - `DATABASE_URL` in the GitHub environment (for Migrate) uses the proxy: `postgres://USER:PASS@127.0.0.1:5432/DB?sslmode=disable`. Migrate fails if `DB` is not `imf_staging` (staging) or `imf_prod` (production).
   - Each service also needs `DATABASE_URL`, `SESSION_SECRET` (at least 32 characters, for example `openssl rand -base64 48`), `FRONTEND_URL` and the `GOOGLE_*` values (see `.env.example`). `FRONTEND_URL` and the Google values are required in prod.
   - The container listens on port 8080, the Cloud Run default. Do not change the port in the console.
@@ -124,6 +126,27 @@ Staging and production share one Cloud SQL instance. A backup restore replaces t
 - The Migrate workflow makes a backup before every migration, for staging and for production.
 - If a **staging** migration fails, the log prints the backup id but no restore command. Fix forward with a new migration.
 - If a **production** migration fails, the log prints the restore command and a warning. A restore also rolls back the staging database and loses data written since the backup. Prefer fixing forward.
+
+## Connection budget
+
+Both services and Migrate share the connection limit of `imf-db`. Check these numbers before you change max instances, `pool_max_conns` or the Cloud SQL tier.
+
+| Use | Connections |
+|---|---|
+| `max_connections` (`db-f1-micro` default) | 25 |
+| `superuser_reserved_connections` | -3 |
+| `cloudsqladmin` (Cloud SQL's own connections) | -4 |
+| Usable by the apps and tools | 18 |
+| Production: 3 instances × `pool_max_conns=3` | 9 |
+| Staging: 1 instance × `pool_max_conns=2` | 2 |
+| Migrate and one `psql` session | 2 |
+| Spare | 5 |
+
+- The most a service can open is max instances × `pool_max_conns`. Without `pool_max_conns`, pgx uses the greater of 4 or the CPU count.
+- Keep a few connections spare. During a deploy, old and new instances can hold connections at the same time, and `cloudsqladmin` can open more during backups or maintenance.
+- When the limit is reached, new connections fail with `remaining connection slots are reserved`, and the request returns 500.
+- To see what is open now, run `SELECT usename, datname, count(*) FROM pg_stat_activity GROUP BY 1, 2;`. Rows with no user are Postgres background processes and do not count.
+- Changing the Cloud SQL machine type restarts the instance. Plan a few minutes of downtime, and do not do it on event day.
 
 ## Not done yet
 
