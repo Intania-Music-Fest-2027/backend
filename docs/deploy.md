@@ -114,7 +114,7 @@ One project, one region (`asia-southeast1`). All of this is created by hand in t
   - After the first deploy, traffic is pinned to a revision. When you edit config in the Cloud Run console, keep "Serve this revision immediately" ticked. If you untick it, the new revision gets no traffic.
   - Changing `SESSION_SECRET` signs everyone out.
   - Allowed origins are fixed in code, so there is no `CORS_ORIGINS` variable. If a service still has it, remove it in the Cloud Run console. See [Allowed origins](architecture.md#allowed-origins).
-  - Staging sets `GOOGLE_REDIRECT_URL` to an `https` URL, so its cookies are `Secure` with `SameSite=None`. Staging accepts requests from `localhost` and from subdomains of `intaniamusicfest.intania.org`. From `localhost` against staging, login works in Chrome. Safari and Firefox block or partition third-party cookies, so login fails there. Production keeps `SameSite=Lax`.
+  - Staging sets `GOOGLE_REDIRECT_URL` to an `https` URL, so its cookies are `Secure` with `SameSite=None`. Staging accepts requests from `localhost`, from subdomains of `intaniamusicfest.intania.org`, and from `https://imf-frontend-opal.vercel.app`. From `localhost` against staging, login works in Chrome. Safari and Firefox block or partition third-party cookies, so login fails there. Production keeps `SameSite=Lax`.
 
 ## Shared instance warning
 

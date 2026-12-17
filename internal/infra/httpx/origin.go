@@ -7,7 +7,10 @@ import (
 	"github.com/Intania-Music-Fest-2027/backend/internal/infra/apierr"
 )
 
-const prodFrontendOrigin = "https://intaniamusicfest.intania.org"
+const (
+	prodFrontendOrigin  = "https://intaniamusicfest.intania.org"
+	vercelStagingOrigin = "https://imf-frontend-opal.vercel.app"
+)
 
 var devOrigins = regexp.MustCompile(`^(http://localhost:\d+|https://([a-z0-9-]+\.)?intaniamusicfest\.intania\.org)$`)
 
@@ -17,7 +20,7 @@ func OriginAllowed(origin string, prod bool) bool {
 	if origin == prodFrontendOrigin {
 		return true
 	}
-	return !prod && devOrigins.MatchString(origin)
+	return !prod && (origin == vercelStagingOrigin || devOrigins.MatchString(origin))
 }
 
 func OriginCheck(prod bool) func(http.Handler) http.Handler {

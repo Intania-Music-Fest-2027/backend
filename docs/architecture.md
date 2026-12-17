@@ -70,16 +70,18 @@ Module `auth`. Google sign-in (OpenID Connect) is the only login.
   | `dev` | `https` (staging) | `None` | yes |
   | `dev` | `http` or unset (local) | `Lax` | no |
 
-  A dev backend on https is called from another site (localhost, or a preview subdomain), so its cookies need `SameSite=None; Secure`. A browser that blocks or partitions third-party cookies (Safari, Firefox) breaks login from localhost against staging. Chrome works.
+  A dev backend on https is called from another site (localhost, a preview subdomain, or the Vercel staging frontend), so its cookies need `SameSite=None; Secure`. A browser that blocks or partitions third-party cookies (Safari, Firefox) breaks login from localhost against staging. Chrome works.
 
 ## Allowed origins
 
 The allowed origins are fixed in code (`httpx.OriginAllowed` in `internal/infra/httpx`). There is no env variable.
 
+`https://imf-frontend-opal.vercel.app` is the Vercel staging frontend for the branch `development`. It is an exact match, never a `*.vercel.app` pattern, because anyone can create a `vercel.app` site.
+
 | `APP_ENV` | Allowed origins |
 |---|---|
 | `prod` | `https://intaniamusicfest.intania.org` |
-| `dev` | the prod origin, `http://localhost:<port>`, and `https://<one label>.intaniamusicfest.intania.org` |
+| `dev` | the prod origin, `http://localhost:<port>`, `https://<one label>.intaniamusicfest.intania.org`, and `https://imf-frontend-opal.vercel.app` |
 
 - CORS (`httpx.CORS`, go-chi/cors) uses `OriginAllowed` through `AllowOriginFunc`, with credentials allowed. A disallowed origin gets no `Access-Control-Allow-Origin` header.
 - `httpx.OriginCheck` runs right after CORS. For `POST`, `PUT`, `PATCH` and `DELETE`, a request that has an `Origin` header that is not allowed (including the literal `null`) gets 403 `FORBIDDEN`, and the handler does not run. A request with no `Origin` header (curl, server-to-server, tests) passes. `GET`, `HEAD` and `OPTIONS` are not checked.
