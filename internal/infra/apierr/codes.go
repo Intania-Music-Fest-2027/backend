@@ -23,6 +23,7 @@ const (
 	CodeFeatureClosed      Code = "FEATURE_CLOSED"
 	CodeForbidden          Code = "FORBIDDEN"
 	CodeInternalError      Code = "INTERNAL_ERROR"
+	CodeInviteLimitReached Code = "INVITE_LIMIT_REACHED"
 	CodeInviteNotFound     Code = "INVITE_NOT_FOUND"
 	CodeLoginFailed        Code = "LOGIN_FAILED"
 	CodeMethodNotAllowed   Code = "METHOD_NOT_ALLOWED"
@@ -59,6 +60,7 @@ var registry = map[Code]codeInfo{
 	CodeFeatureClosed:      {Status: http.StatusForbidden, Description: "The feature is switched off in site settings."},
 	CodeForbidden:          {Status: http.StatusForbidden, Description: "The caller is not allowed to do this."},
 	CodeInternalError:      {Status: http.StatusInternalServerError, Description: "The server failed unexpectedly."},
+	CodeInviteLimitReached: {Status: http.StatusConflict, Description: "The invite code has reached its use limit."},
 	CodeInviteNotFound:     {Status: http.StatusNotFound, Description: "The invite code does not exist."},
 	CodeLoginFailed:        {Status: http.StatusUnauthorized, Description: "Google sign-in did not complete or could not be verified."},
 	CodeMethodNotAllowed:   {Status: http.StatusMethodNotAllowed, Description: "The HTTP method is not allowed for this resource."},

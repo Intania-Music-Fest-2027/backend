@@ -12,8 +12,8 @@ import (
 
 type dashboardOutput struct {
 	Body struct {
-		Total     int           `json:"total" doc:"Users who signed up. Staff and admins are not counted"`
-		Invited   int           `json:"invited" doc:"Counted users who entered an invite code"`
+		Total     int           `json:"total" doc:"Users who signed up, of any role (user, staff, admin)"`
+		Invited   int           `json:"invited" doc:"Users who entered an invite code"`
 		Target    int           `json:"target" doc:"Sign-up target from site settings"`
 		ByGender  []bucketRow   `json:"by_gender" doc:"Always male, female, lgbtq, unspecified, in this order. 0 when empty"`
 		ByYear    []bucketRow   `json:"by_year" doc:"Class year ascending. Years with no users are left out. Then none (year not set), always last, can be 0"`
