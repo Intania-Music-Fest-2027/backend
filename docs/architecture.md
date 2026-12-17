@@ -70,7 +70,7 @@ Module `auth`. Google sign-in (OpenID Connect) is the only login.
   | `dev` | `https` (staging) | `None` | yes |
   | `dev` | `http` or unset (local) | `Lax` | no |
 
-  A dev backend on https is called from another site (localhost, a preview subdomain, or the Vercel staging frontend), so its cookies need `SameSite=None; Secure`. A browser that blocks or partitions third-party cookies (Safari, Firefox) breaks login from localhost against staging. Chrome works.
+  A dev backend on https gets `SameSite=None; Secure` cookies, so it also works when it is called from another site. Staging login goes only through the Vercel staging frontend, which proxies `/v1/*` to staging, so the browser sees those cookies as first-party (see [deploy.md](deploy.md)). A frontend on localhost can't log in against staging. Run the backend locally instead.
 
 ## Allowed origins
 
