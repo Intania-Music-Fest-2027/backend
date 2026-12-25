@@ -48,7 +48,7 @@ Each feature is one package, `internal/feature/<module>/`. Create it only when y
 - Module layers, from low to high:
   - bottom: points, settings
   - middle: invite, rewards, codes, activities, rank, me, auth
-  - top: signup, participants, dashboard, roles, attendance, ticket
+  - top: signup, participants (admin user list and role changes), dashboard, attendance, ticket
 - Services that need the current time take a `clock.Clock` (`internal/infra/clock`) from `app.Deps`. `main` passes `clock.System{}`. `app.New` defaults a nil `Clock` to `clock.System{}`. Tests set a fixed time with `apptest.WithNow`. Only a service reads the clock. It passes the time to `rules.go`. No service uses the clock right now.
 - `main` and `internal/app` wire services with constructors. No globals for services.
 - Routes go under `/v1`. Admin routes go under `/v1/admin`. `/healthz` and `/readyz` are at the root.
