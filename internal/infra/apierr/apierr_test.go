@@ -51,6 +51,7 @@ var allCodes = []apierr.Code{
 	apierr.CodeRateLimited,
 	apierr.CodeRegistrationClosed,
 	apierr.CodeSelfInvite,
+	apierr.CodeSelfRoleChange,
 	apierr.CodeStudentIDInvalid,
 	apierr.CodeUnauthorized,
 	apierr.CodeUnavailable,

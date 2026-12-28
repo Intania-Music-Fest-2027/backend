@@ -16,6 +16,7 @@ import (
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/dashboard"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/invite"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/me"
+	"github.com/Intania-Music-Fest-2027/backend/internal/feature/participants"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/points"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/rank"
 	"github.com/Intania-Music-Fest-2027/backend/internal/feature/settings"
@@ -105,6 +106,7 @@ func registerRoutes(cfg config.Config, api huma.API, deps Deps, authSvc *auth.Se
 	settings.Register(public, admin, settingsSvc, auth.UserID)
 
 	dashboard.Register(admin, dashboard.NewService(deps.Pool))
+	participants.Register(admin, participants.NewService(deps.Pool))
 }
 
 const notReadyDetail = "The database is not reachable."

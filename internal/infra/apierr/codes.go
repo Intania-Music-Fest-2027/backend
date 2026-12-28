@@ -37,6 +37,7 @@ const (
 	CodeRateLimited        Code = "RATE_LIMITED"
 	CodeRegistrationClosed Code = "REGISTRATION_CLOSED"
 	CodeSelfInvite         Code = "SELF_INVITE"
+	CodeSelfRoleChange     Code = "SELF_ROLE_CHANGE"
 	CodeStudentIDInvalid   Code = "STUDENT_ID_INVALID"
 	CodeUnauthorized       Code = "UNAUTHORIZED"
 	CodeUnavailable        Code = "UNAVAILABLE"
@@ -74,6 +75,7 @@ var registry = map[Code]codeInfo{
 	CodeRateLimited:        {Status: http.StatusTooManyRequests, Description: "Too many requests. Try again later."},
 	CodeRegistrationClosed: {Status: http.StatusForbidden, Description: "Registration is not open for this kind of account right now."},
 	CodeSelfInvite:         {Status: http.StatusBadRequest, Description: "The user tried to use their own invite code."},
+	CodeSelfRoleChange:     {Status: http.StatusBadRequest, Description: "The admin tried to change their own role."},
 	CodeStudentIDInvalid:   {Status: http.StatusForbidden, Description: "The Chula student email does not hold a valid student ID."},
 	CodeUnauthorized:       {Status: http.StatusUnauthorized, Description: "The caller is not signed in."},
 	CodeUnavailable:        {Status: http.StatusServiceUnavailable, Description: "The service is temporarily unavailable."},

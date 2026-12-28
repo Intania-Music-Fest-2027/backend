@@ -178,7 +178,7 @@ erDiagram
 |---|---|
 | `user_type` | `eng_student` Engineering student · `chula_student` other Chula student · `chula_staff` Chula staff · `chula_alumni` Chula alumni · `other` general public |
 | `registration_round` | `eng` Engineering early-bird round · `chula` Chula round · `external` Gmail / outside round |
-| `role` | `user` attendee · `staff` uses every scan page (food ticket, entry, activities, reward redemption) · `admin` all back office, including changing anyone's role |
+| `role` | `user` attendee · `staff` uses every scan page (food ticket, entry, activities, reward redemption) · `admin` all back office, including changing other users' roles (never their own) |
 | `point_source` | `inviter` · `invitee` · `redeem` · `scan` · `redemption` · `admin` (see [point_transactions](#point_transactions)) |
 | `reward_category` | `eng_exclusive` Engineering-only · `general` everyone |
 | `attendance_kind` | `food_ticket` food ticket pickup · `event_entry` event entry |
@@ -210,7 +210,7 @@ Everyone who has signed up, including staff and admins. A row is created only wh
 | `round` | registration_round | Which registration round they came in through |
 | `role` | role | Back-office permission level, default `user` |
 | `created_at` | timestamptz | Signed up at |
-| `updated_at` | timestamptz | Last profile edit |
+| `updated_at` | timestamptz | Last change to the row, for example a profile edit or a role change |
 
 **Invite codes** are always on (no switch). A user enters at most one invite code, only on the sign-up form. After sign-up, typed codes are admin codes (`codes`). One person's code can be used by at most 100 people (see the invite flow), and both sides get points (`eng_*_points` if the inviter is an `eng_student`, otherwise `other_*_points`). Admin codes (`codes`) are separate and can be limited with `max_users`.
 
@@ -222,6 +222,18 @@ Everyone who has signed up, including staff and admins. A row is created only wh
 - Users with the same count share a rank (SQL `rank()`: 1, 2, 2, 4). Within a rank, more `invitePoints` come first, then the older account.
 - Each row has `rank`, `userId`, `firstName`, `lastName`, `nickname`, `studentId`, `year`, `faculty`, `engGroup`, `userType`, `invitedCount` and `invitePoints`.
 - Pages: `limit` (1–1000, default 50) and `offset` (default 0). `total` is the number of users. The count and the page are read in one read-only `REPEATABLE READ` transaction.
+
+**User list** (`GET /v1/admin/users`, `internal/feature/participants`, admin only, same 401 and 403 as the dashboard). Lists every user, of any role, newest `created_at` first.
+- Filters, combined with AND: `role`, `userType`, `round`, `faculty` (2 digits) and `year`.
+- `q` (up to 100 chars, any case) matches part of the first and last name, nickname or email, or the start of `student_id`. Extra spaces are ignored, in `q` and in saved names and nicknames. A blank `q` is no filter. `%` and `_` are plain characters.
+- Each row has `id`, `firstName`, `lastName`, `nickname`, `year`, `faculty`, `studentId`, `userType`, `role` and `createdAt`. No email or phone.
+- Pages: `limit` (1–1000, default 50) and `offset` (default 0). `total` is the number of users that match. The count and the page are read in one read-only `REPEATABLE READ` transaction.
+- `q` is in the URL and can hold a name or email. The app logs only the route pattern, never the query string, but Cloud Run request logs may hold the full URL.
+
+**Role change** (`PATCH /v1/admin/users/{id}/role`, admin only) takes `{ "role": "user" | "staff" | "admin" }` and returns the same row as the list. It applies from the user's next request, because the role is read from the database every time.
+- Admins can't change their own role: `400 SELF_ROLE_CHANGE`. An unknown user is `404 USER_NOT_FOUND`.
+- It locks the admin's and the user's rows in `id` order, then checks again that the caller is an admin. So if two admins demote each other at the same time, only one succeeds, and these changes can never remove the last admin.
+- It logs `role_changed` with `admin_id`, `user_id`, and the old and new role. Sending the role the user already has returns 200, writes nothing (`updated_at` stays) and logs nothing.
 
 **Sign-up** (`POST /v1/signup`, `internal/feature/signup`) creates the row. It needs the sign-up cookie from Google sign-in and `pdpaConsent: true`.
 - `email`, `student_id`, `year` and `faculty` come from the verified Google account, not the form.
