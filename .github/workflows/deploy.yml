@@ -16,6 +16,8 @@ on:
         required: true
       GCP_SERVICE_ACCOUNT:
         required: true
+      DATABASE_URL:
+        required: true
 
 permissions:
   contents: read
@@ -39,6 +41,12 @@ jobs:
       GAR_REPOSITORY: ${{ vars.GAR_REPOSITORY }}
       CLOUD_RUN_SERVICE: ${{ vars.CLOUD_RUN_SERVICE }}
       IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.GAR_REPOSITORY }}/imf-backend
+      CLOUD_SQL_INSTANCE_NAME: ${{ vars.CLOUD_SQL_INSTANCE_NAME }}
+      CLOUD_SQL_CONNECTION_NAME: ${{ vars.CLOUD_SQL_CONNECTION_NAME }}
+      PROXY_VERSION: v2.28.2
+      PROXY_SHA256: e7270ee200aa080fe75f435bc2ccea45b018b5a68c9540f4e8c4b312e767cf48
+      GOOSE_VERSION: v3.30.2
+      GOOSE_SHA256: 82d5818c1f33a28396822ce6bbaa18d05ee1c4591ed4b2257a2395743f2d12b5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -48,10 +56,12 @@ jobs:
         env:
           GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           GCP_SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: |
           missing=()
           for name in GCP_PROJECT_ID GCP_REGION GAR_REPOSITORY CLOUD_RUN_SERVICE \
-            GCP_WORKLOAD_IDENTITY_PROVIDER GCP_SERVICE_ACCOUNT; do
+            GCP_WORKLOAD_IDENTITY_PROVIDER GCP_SERVICE_ACCOUNT \
+            CLOUD_SQL_INSTANCE_NAME CLOUD_SQL_CONNECTION_NAME DATABASE_URL; do
             if [ -z "${!name}" ]; then
               missing+=("${name}")
             fi
@@ -62,6 +72,21 @@ jobs:
           fi
           if [ -z "${LATEST_TAG}" ]; then
             echo "::error::The latest_tag input is empty."
+            exit 1
+          fi
+          echo "::add-mask::${DATABASE_URL}"
+          case "${ENVIRONMENT}" in
+            staging) expected_db=imf_staging ;;
+            production) expected_db=imf_prod ;;
+            *)
+              echo "::error::Unknown environment."
+              exit 1
+              ;;
+          esac
+          without_query="${DATABASE_URL%%\?*}"
+          actual_db="${without_query##*/}"
+          if [ "${actual_db}" != "${expected_db}" ]; then
+            echo "::error::DATABASE_URL in the ${ENVIRONMENT} environment must use the database ${expected_db}."
             exit 1
           fi
 
@@ -100,7 +125,172 @@ jobs:
           cache-from: type=gha,scope=${{ inputs.environment }}
           cache-to: type=gha,mode=max,scope=${{ inputs.environment }}
 
+      - name: Install Cloud SQL Auth Proxy and goose
+        run: |
+          set -euo pipefail
+          download() {
+            curl -fsSL -o "$1" "$2"
+            if ! echo "$3  $1" | sha256sum --check --status; then
+              echo "::error::The checksum of ${1##*/} doesn't match. No migration ran."
+              exit 1
+            fi
+            chmod +x "$1"
+          }
+          download "${RUNNER_TEMP}/cloud-sql-proxy" \
+            "https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/${PROXY_VERSION}/cloud-sql-proxy.linux.amd64" \
+            "${PROXY_SHA256}"
+          download "${RUNNER_TEMP}/goose" \
+            "https://github.com/pressly/goose/releases/download/${GOOSE_VERSION}/goose_linux_x86_64" \
+            "${GOOSE_SHA256}"
+
+      - name: Start Cloud SQL Auth Proxy
+        run: |
+          if ! command -v pg_isready >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y postgresql-client
+          fi
+          nohup "${RUNNER_TEMP}/cloud-sql-proxy" "${CLOUD_SQL_CONNECTION_NAME}" --port 5432 \
+            > "${RUNNER_TEMP}/proxy.log" 2>&1 &
+          echo $! > "${RUNNER_TEMP}/proxy.pid"
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            if ! kill -0 "$(cat "${RUNNER_TEMP}/proxy.pid")" 2>/dev/null; then
+              echo "::error::Cloud SQL Auth Proxy exited."
+              cat "${RUNNER_TEMP}/proxy.log"
+              exit 1
+            fi
+            if pg_isready -h 127.0.0.1 -p 5432 >/dev/null 2>&1; then
+              echo "Proxy is ready."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Cloud SQL Auth Proxy did not become ready."
+          cat "${RUNNER_TEMP}/proxy.log"
+          exit 1
+
+      - name: Check for pending migrations
+        id: status
+        timeout-minutes: 3
+        env:
+          GOOSE_DRIVER: postgres
+          GOOSE_DBSTRING: ${{ secrets.DATABASE_URL }}
+          GOOSE_MIGRATION_DIR: db/migrations
+        run: |
+          set -euo pipefail
+          log="${RUNNER_TEMP}/goose-status.log"
+          if ! "${RUNNER_TEMP}/goose" -env=none status 2>&1 | tee "${log}"; then
+            echo "::error::Could not read the migration status. No migration ran and nothing was deployed."
+            exit 1
+          fi
+          stamp='^[0-9]{4}/[0-9]{2}/[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} +'
+          applied='[A-Z][a-z]{2} [A-Z][a-z]{2} [ 0-9][0-9] [0-9]{2}:[0-9]{2}:[0-9]{2} [0-9]{4}'
+          headers="$(grep -Ec "${stamp}Applied At +Migration\$" "${log}" || true)"
+          rulers="$(grep -Ec "${stamp}=+\$" "${log}" || true)"
+          rows="$(grep -Ec "${stamp}(Pending|${applied}) +-- [^ ]+\.sql\$" "${log}" || true)"
+          lines="$(wc -l < "${log}")"
+          files="$(find db/migrations -maxdepth 1 -name '*.sql' | wc -l)"
+          if [ "${headers}" -ne 1 ] || [ "${rulers}" -ne 1 ] || [ "${rows}" -ne "${files}" ] ||
+            [ "${lines}" -ne "$((rows + 2))" ]; then
+            echo "::error::The output of goose status was not as expected. No migration ran and nothing was deployed."
+            exit 1
+          fi
+          names="$(sed -En "s#${stamp}Pending +-- ([^ ]+\.sql)\$#\1#p" "${log}")"
+          pending=0
+          if [ -n "${names}" ]; then
+            pending="$(wc -l <<<"${names}")"
+            echo "Pending migrations:"
+            echo "${names}"
+          else
+            echo "No pending migrations."
+          fi
+          echo "pending=${pending}" >> "$GITHUB_OUTPUT"
+
+      - name: Create Cloud SQL backup
+        id: backup
+        if: steps.status.outputs.pending != '0' && inputs.environment == 'production'
+        run: |
+          set -euo pipefail
+          fail() {
+            echo "::error::$1 No migration ran. Another Cloud SQL operation, or the limit of five backups in 50 minutes, can be the cause."
+            exit 1
+          }
+          description="github-actions-${ENVIRONMENT}-migration-${GITHUB_SHA}-${GITHUB_RUN_ID}"
+          gcloud sql backups create \
+            --project "${GCP_PROJECT_ID}" \
+            --instance "${CLOUD_SQL_INSTANCE_NAME}" \
+            --description "${description}" \
+            --quiet || fail "The backup failed."
+          backup_id="$(gcloud sql backups list \
+            --project "${GCP_PROJECT_ID}" \
+            --instance "${CLOUD_SQL_INSTANCE_NAME}" \
+            --filter "description=${description}" \
+            --sort-by "~windowStartTime" \
+            --limit 1 \
+            --format "value(id)")" || fail "The list of backups failed."
+          if [ -z "${backup_id}" ]; then
+            fail "Backup was requested but its id was not found. Refusing to migrate."
+          fi
+          echo "backup_id=${backup_id}" >> "$GITHUB_OUTPUT"
+          echo "Cloud SQL backup id: ${backup_id}"
+
+      - name: Apply migrations
+        id: migrate
+        if: steps.status.outputs.pending != '0'
+        timeout-minutes: 10
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GOOSE_DRIVER: postgres
+          GOOSE_MIGRATION_DIR: db/migrations
+        run: |
+          set -euo pipefail
+          separator='?'
+          if [[ "${DATABASE_URL}" == *\?* ]]; then
+            separator='&'
+          fi
+          status=0
+          output="$(GOOSE_DBSTRING="${DATABASE_URL}${separator}lock_timeout=3s" "${RUNNER_TEMP}/goose" -env=none up 2>&1)" || status=$?
+          if [[ "${output}" == *"(SQLSTATE 22"* ]]; then
+            code="${output##*"(SQLSTATE "}"
+            before=''
+            if [[ "${output}" == *"ERROR: "* ]]; then
+              before="${output%%ERROR: *}"
+            fi
+            output="${before}ERROR: <hidden, it can contain personal data> (SQLSTATE ${code%%)*})"
+          fi
+          printf '%s\n' "${output}" | tee "${RUNNER_TEMP}/goose-up.log"
+          exit "${status}"
+
+      - name: Explain the failed migration
+        if: failure() && steps.migrate.outcome == 'failure'
+        env:
+          BACKUP_ID: ${{ steps.backup.outputs.backup_id }}
+        run: |
+          echo "::error::The migration failed. The old version is still live. goose undid the failed file, and earlier files stay applied. A file that starts with -- +goose NO TRANSACTION is not undone. See docs/db/migrations.md#if-a-migration-fails."
+          locked=false
+          if grep -qs 'SQLSTATE 55P03' "${RUNNER_TEMP}/goose-up.log"; then
+            locked=true
+            echo "::error::This is a lock timeout. The file is fine, but the table was busy. Re-run the failed job when the API is quieter, but only if no newer deploy has run for this branch. Otherwise, start a new run with Run workflow. If the file starts with -- +goose NO TRANSACTION, check what it left behind first."
+          fi
+          if grep -qs '<hidden, it can contain personal data>' "${RUNNER_TEMP}/goose-up.log"; then
+            echo "::error::The error message is hidden, and the value isn't logged. To find the cause, run the migration's check as a query against the data."
+          fi
+          if [ "${ENVIRONMENT}" = "production" ]; then
+            echo "::error::Backup id from before the migration: ${BACKUP_ID}. Don't restore it onto the live server, because that replaces both databases. Restore it to a new instance instead."
+          elif [ "${locked}" = "false" ]; then
+            echo "::error::Staging has no backup. Fix that same migration file."
+          else
+            echo "Staging has no backup."
+          fi
+
+      - name: Stop Cloud SQL Auth Proxy
+        if: always()
+        run: |
+          if [ -f "${RUNNER_TEMP}/proxy.pid" ]; then
+            kill "$(cat "${RUNNER_TEMP}/proxy.pid")" || true
+          fi
+
       - name: Deploy candidate revision
+        id: candidate
         run: |
           if ! gcloud run deploy "${CLOUD_RUN_SERVICE}" \
             --project "${GCP_PROJECT_ID}" \
@@ -139,12 +329,19 @@ jobs:
           echo "Candidate revision: ${candidate_revision}"
 
       - name: Promote candidate
+        id: promote
         env:
           CANDIDATE_REVISION: ${{ steps.urls.outputs.candidate_revision }}
         run: |
           gcloud run services update-traffic "${CLOUD_RUN_SERVICE}" \
             --project "${GCP_PROJECT_ID}" --region "${GCP_REGION}" \
             --to-revisions "${CANDIDATE_REVISION}=100" --quiet
+
+      - name: Explain the database state
+        if: >-
+          failure() && steps.migrate.outcome == 'success' &&
+          (steps.candidate.outcome == 'failure' || steps.urls.outcome == 'failure' || steps.promote.outcome == 'failure')
+        run: echo "::error::This run applied migrations, and they stay applied. The old version keeps running on the new database."
 
       - name: Move the latest tag to the live image
         run: |

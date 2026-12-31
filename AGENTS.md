@@ -46,10 +46,10 @@ When you finish, list the docs you changed, or write "no docs affected". If a do
 ## Hard rules
 
 - No comments in code, except `TODO:`, `FIX:`, `TEST:`. Ask the user before adding any other comment.
-- Never edit `internal/db` by hand. Run `make sqlc` after changing `db/queries` or `db/migrations`, and commit the result. Exception: leave `internal/db` out of a pull request that has only a migration. See [Releases with a migration](docs/deploy.md#releases-with-a-migration).
+- Never edit `internal/db` by hand. Run `make sqlc` after changing `db/queries` or `db/migrations`, and commit the result.
 - Never change a migration that has run on staging or production. Add a new one. If a migration failed, see [If a migration fails](docs/db/migrations.md#if-a-migration-fails).
 - A migration must keep the live version working. Put each destructive change in its own pull request. See [Migration guardrails](docs/db/migrations.md).
-- Migrations never run at app start. They run with the Migrate workflow, before the code that needs them goes live.
+- Migrations never run at app start. The deploy runs them before the new version starts. See [Releases with a migration](docs/deploy.md#releases-with-a-migration).
 - Handlers never return `db.*` structs.
 - A module never imports a higher layer (see docs/architecture.md).
 - `rules.go` is pure: no `ctx`, DB, I/O, `db.*` types or `time.Now()`.
