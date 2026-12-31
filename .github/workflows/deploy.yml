@@ -102,13 +102,17 @@ jobs:
 
       - name: Deploy candidate revision
         run: |
-          gcloud run deploy "${CLOUD_RUN_SERVICE}" \
+          if ! gcloud run deploy "${CLOUD_RUN_SERVICE}" \
             --project "${GCP_PROJECT_ID}" \
             --region "${GCP_REGION}" \
             --image "${IMAGE}:${GITHUB_SHA}" \
             --tag candidate \
             --no-traffic \
-            --quiet
+            --deploy-health-check \
+            --quiet; then
+            echo "::error::The deploy failed and the new version didn't start. Traffic stays on the old revision. See the gcloud output above."
+            exit 1
+          fi
 
       - name: Get service and candidate details
         id: urls
@@ -122,11 +126,6 @@ jobs:
             echo "::error::Cloud Run returned no URL for ${CLOUD_RUN_SERVICE}."
             exit 1
           fi
-          candidate_url="$(jq -r '[.status.traffic[]? | select(.tag == "candidate")][0].url // empty' <<<"${service_json}")"
-          if [ -z "${candidate_url}" ]; then
-            echo "::warning::No candidate URL in the traffic list. Building it from the service URL."
-            candidate_url="${service_url/https:\/\//https://candidate---}"
-          fi
           candidate_revision="$(jq -r '[.status.traffic[]? | select(.tag == "candidate")][0].revisionName // empty' <<<"${service_json}")"
           if [ -z "${candidate_revision}" ]; then
             candidate_revision="$(jq -r '.status.latestCreatedRevisionName // empty' <<<"${service_json}")"
@@ -136,25 +135,8 @@ jobs:
             exit 1
           fi
           echo "service_url=${service_url}" >> "$GITHUB_OUTPUT"
-          echo "candidate_url=${candidate_url}" >> "$GITHUB_OUTPUT"
           echo "candidate_revision=${candidate_revision}" >> "$GITHUB_OUTPUT"
           echo "Candidate revision: ${candidate_revision}"
-
-      - name: Health check candidate
-        env:
-          CANDIDATE_URL: ${{ steps.urls.outputs.candidate_url }}
-        run: |
-          for attempt in 1 2 3 4 5 6 7 8 9 10; do
-            code="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "${CANDIDATE_URL}/readyz" || true)"
-            if [ "${code}" = "200" ]; then
-              echo "Candidate is ready."
-              exit 0
-            fi
-            echo "Attempt ${attempt}: HTTP ${code}"
-            sleep 10
-          done
-          echo "::error::Candidate failed the /readyz check. Traffic stays on the old revision."
-          exit 1
 
       - name: Promote candidate
         env:

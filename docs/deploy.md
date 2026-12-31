@@ -19,7 +19,7 @@ Both databases live on one Cloud SQL instance.
 2. **Staging.** Merge the pull request into `development`. The push deploys to staging.
 3. **Production.** Merge `development` into `main` with a pull request. The push starts **Deploy production**. It deploys at once. There is no approval step. The test job must pass before the deploy runs. Nothing in this repository forces a pull request review. A direct push to `main` also deploys production.
 
-A deploy runs the tests, builds the image, starts the new version with no traffic, checks `/readyz`, and moves traffic only if that check passes. If the check fails, traffic stays on the old version.
+A deploy runs the tests, builds the image, and starts the new version with no traffic. Cloud Run checks that the new version starts. Traffic moves only if that check passes. If the check fails, traffic stays on the old version. See [Deploy health check](#deploy-health-check).
 
 To roll back a bad deploy, open the Cloud Run console, go to the service, and send 100% of traffic to the previous revision. Then fix the code with a new pull request.
 
@@ -39,14 +39,14 @@ Do these steps in this order. GitHub only lets you run a manual workflow after t
 | `pr-checks.yml` | pull request to `development` or `main`, and called by the deploy workflows | `go vet`, `go test` (the tests apply every migration) |
 | `deploy-staging.yml` | push to `development`, or manual | Run checks, then call `deploy.yml` for `staging` |
 | `deploy-production.yml` | push to `main`, or manual | Run checks, then call `deploy.yml` for `production` |
-| `deploy.yml` | called by the two files above | Build, push the image, deploy a candidate, check `/readyz`, move traffic |
+| `deploy.yml` | called by the two files above | Build, push the image, deploy a candidate with a startup check, move traffic |
 | `migrate.yml` | manual, choose `staging` or `production` | Backup, then `goose up` |
 
 Each deploy workflow has its own concurrency group. A running deploy is never cancelled. New runs wait. GitHub keeps only the newest waiting run in a group and cancels the older waiting ones. Migrate uses one group for both targets, because the Cloud SQL instance is shared.
 
 `deploy.yml` fails if the Cloud Run service does not exist. Create services in the console. The workflow never creates them.
 
-`deploy.yml` changes only the image. It does not set environment variables, the service account, scaling, memory, public access or the Cloud SQL connection. All of that comes from the Cloud Run console.
+`deploy.yml` changes only the image. It does not set environment variables, the service account, scaling, memory, public access, ingress or the Cloud SQL connection. All of that comes from the Cloud Run console.
 
 ## Images
 
@@ -66,9 +66,21 @@ A keep policy wins over a delete policy. Staging and production share the packag
 
 Do not rename the `staging-latest` and `prod-latest` tags.
 
+## Deploy health check
+
+The workflow deploys with `--deploy-health-check`. Cloud Run starts one instance of the new revision and waits for it to pass its startup probe. The service uses the default TCP startup probe, so the probe passes when the container opens its port. If the instance doesn't pass, the deploy fails, the new revision gets no traffic, and the workflow stops.
+
+The app opens its port only after it loads its config and reaches the database. If either step fails, the process exits with an error. The deploy check depends on this order in `cmd/api/main.go`, so keep it: don't open the port earlier.
+
+The check doesn't call `/readyz` or any other endpoint.
+
 ## Candidate URL
 
-The deploy starts the new version with the Cloud Run tag `candidate` and no traffic. The tag has its own URL, for example `https://candidate---<service host>`. The workflow checks `/readyz` on that URL. You can open it too, to test a version before it gets traffic. The workflow reads the URL from the service traffic list, and the new revision name from the same list. It moves traffic to that revision name.
+The deploy starts the new version with the Cloud Run tag `candidate` and no traffic. The workflow reads the new revision name from the service traffic list and moves traffic to that revision name.
+
+The tag has its own URL, for example `https://candidate---<service host>`. The workflow doesn't call it.
+
+Production ingress is **Internal** with **Allow traffic from external Application Load Balancers**. The `run.app` addresses of production, including the candidate URL, don't answer from the internet. A deploy doesn't change this setting. Staging allows all traffic, so you can open its candidate URL to test a version that has no traffic.
 
 ## GitHub environment settings
 
