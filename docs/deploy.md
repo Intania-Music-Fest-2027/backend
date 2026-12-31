@@ -1,6 +1,6 @@
 # Deploy and migrations
 
-The API runs on Cloud Run with Cloud SQL (PostgreSQL 18). GitHub Actions does all deploys and migrations. Nobody deploys by hand.
+The API runs on Cloud Run with Cloud SQL (PostgreSQL 18). GitHub Actions does all deploys and migrations. Nobody deploys or migrates by hand.
 
 There are two environments, each with its own Cloud Run service and database:
 
@@ -16,44 +16,26 @@ Both databases live on one Cloud SQL instance.
 1. **Staging.** Merge the pull request into `development`. The push deploys to staging.
 2. **Production.** Merge `development` into `main` with a pull request. The push starts **Deploy production**. The tests run first. Then the deploy waits until an admin approves it. See [Approve a production run](#approve-a-production-run).
 
-If the release has a new migration, follow [Releases with a migration](#releases-with-a-migration) instead.
+A deploy runs the tests, builds the image, applies new migrations, and starts the new version with no traffic. See [Releases with a migration](#releases-with-a-migration). Cloud Run checks that the new version starts. Traffic moves only if that check passes. If the check fails, traffic stays on the old version. See [Deploy health check](#deploy-health-check).
 
-A deploy runs the tests, builds the image, and starts the new version with no traffic. Cloud Run checks that the new version starts. Traffic moves only if that check passes. If the check fails, traffic stays on the old version. See [Deploy health check](#deploy-health-check).
-
-To roll back a bad deploy, open the Cloud Run console, go to the service, and send 100% of traffic to the previous revision. Then fix the code with a new pull request.
+To roll back a bad deploy, open the Cloud Run console, go to the service, and send 100% of traffic to the previous revision. Then fix the code with a new pull request. A rollback doesn't undo a migration, so the old version keeps running on the new database.
 
 ### Releases with a migration
 
-The **Migrate** workflow reads the migration files from `development` for staging and from `main` for production. So you must merge a migration before you can run it. A merge also starts a deploy, and the deploy can finish before Migrate does.
+The deploy applies new migrations itself, after the image is built and before the new version starts:
 
-**One pull request is fine** when the app works both with and without the migration, for example when the migration only adds or drops an index. Merge it into `development` and run **Migrate** for `staging`. Then merge `development` into `main` and run **Migrate** for `production`.
+1. **Check.** `goose status` compares the files in `db/migrations` with the `goose_db_version` table in the database. If every file has run, the deploy skips the next two steps.
+2. **Back up.** Only for production: the deploy makes a Cloud SQL backup. If it fails, no migration runs.
+3. **Migrate.** `goose up` runs the new files through the Cloud SQL Auth Proxy. A migration waits at most three seconds for a busy table, then fails.
 
-**Use two pull requests** when the code needs a new table or column. Otherwise, requests that use it fail until Migrate finishes. Take the migration through both environments before the code:
+If any of these steps fails, the deploy stops and the old version stays live.
 
-1. Merge a pull request with only the migration and its docs into `development`. Leave `internal/db` out. sqlc turns `*` in a query into a list of columns, so the app would ask for a new column before it exists.
-2. Run **Migrate** for `staging`.
-3. Merge `development` into `main`.
-4. Run **Migrate** for `production`.
-5. Run `make sqlc`, then merge the pull request with the code and `internal/db` into `development`. Check staging.
-6. Merge `development` into `main`.
+Staging gets no backup. The two databases share a server, so nobody restores a backup to repair staging.
 
-Read [Migration guardrails](db/migrations.md) before you write the migration. Two rules matter most for the order above:
+Read [Migration guardrails](db/migrations.md) before you write the migration. The number of releases depends on the change:
 
-- The live code must keep working after the migration. For example, give a new `NOT NULL` column a default. Without one, the migration fails if the table has rows, and the live code can't insert new ones.
-- Don't merge the code into `development` before step 4. The next merge into `main` would release it together with the migration.
-
-To remove a table or column, reverse the order: release the code that stops using it to both environments, then the migration. A query with `*` still uses every column, so list its columns first.
-
-You start **Migrate** by hand. Choose `staging` or `production` and type `MIGRATE_STAGING` or `MIGRATE_PRODUCTION`. It makes a Cloud SQL backup, then runs `goose up` through the Cloud SQL Auth Proxy. The environment branch rules allow staging only from `development` and production only from `main`. For `production`, an admin must also approve the run.
-
-## First deploy
-
-Do these steps in this order. GitHub only lets you run a manual workflow after the file exists on the default branch `main`.
-
-1. Merge the pull request into `development`. Staging deploys. Its database is still empty, so this is expected.
-2. Open and merge a pull request from `development` to `main`. **Deploy production** starts. Approve it. Its database is still empty, so this is expected too. Endpoints that use tables fail until Migrate runs.
-3. Run **Migrate** with target `staging` on branch `development`.
-4. Run **Migrate** with target `production` on branch `main`.
+- **Adding a table, a column or an index: one release.** Put the migration, the code and `internal/db` in the same pull request. The old version runs on the new database until traffic moves, so the migration must not break it. For example, give a new `NOT NULL` column a default. Without one, the migration fails if the table has rows, and the old version can't insert new ones.
+- **Removing something, or adding a rule to existing data: two releases.** First release the code to production. Then release the migration. If you put both in one release, the migration runs while the old version still uses the column or still writes rows that break the rule. A query with `*` still uses every column, so list its columns first.
 
 ## Workflows
 
@@ -62,10 +44,9 @@ Do these steps in this order. GitHub only lets you run a manual workflow after t
 | `pr-checks.yml` | pull request to `development` or `main`, and called by the deploy workflows | `go vet`, `go test` (the tests apply every migration) |
 | `deploy-staging.yml` | push to `development`, or manual | Run checks, then call `deploy.yml` for `staging` |
 | `deploy-production.yml` | push to `main`, or manual | Run checks, then call `deploy.yml` for `production` |
-| `deploy.yml` | called by the two files above | Build, push the image, deploy a candidate with a startup check, move traffic |
-| `migrate.yml` | manual, choose `staging` or `production` | Backup, then `goose up` |
+| `deploy.yml` | called by the two files above | Build, push the image, apply new migrations, deploy a candidate with a startup check, move traffic |
 
-Each deploy workflow has its own concurrency group. A running deploy is never cancelled. New runs wait. GitHub keeps only the newest waiting run in a group and cancels the older waiting ones. Migrate uses one group for both targets, because the Cloud SQL instance is shared.
+Each deploy workflow has its own concurrency group. A running deploy is never cancelled. New runs wait. GitHub keeps only the newest waiting run in a group and cancels the older waiting ones. So two deploys never migrate the same database at the same time. Staging and production can deploy at the same time, because each has its own database.
 
 `deploy.yml` fails if the Cloud Run service does not exist. Create services in the console. The workflow never creates them.
 
@@ -111,14 +92,14 @@ Set these in the GitHub environments `staging` and `production`. Both environmen
 
 | Name | Kind | Used by | What it is |
 |---|---|---|---|
-| `GCP_WORKLOAD_IDENTITY_PROVIDER` | secret | deploy, migrate | Workload Identity Federation provider |
-| `GCP_SERVICE_ACCOUNT` | secret | deploy, migrate | Service account the workflows act as |
-| `DATABASE_URL` | secret | migrate | Connection URL to `127.0.0.1:5432` (the Cloud SQL Auth Proxy), for the database of this environment |
-| `GCP_PROJECT_ID` | var | deploy, migrate | Google Cloud project |
+| `GCP_WORKLOAD_IDENTITY_PROVIDER` | secret | deploy | Workload Identity Federation provider |
+| `GCP_SERVICE_ACCOUNT` | secret | deploy | Service account the workflows act as |
+| `DATABASE_URL` | secret | deploy | Connection URL to `127.0.0.1:5432` (the Cloud SQL Auth Proxy), for the database of this environment |
+| `GCP_PROJECT_ID` | var | deploy | Google Cloud project |
 | `GCP_REGION` | var | deploy | Cloud Run and Artifact Registry region |
 | `GAR_REPOSITORY` | var | deploy | Artifact Registry repository |
-| `CLOUD_SQL_CONNECTION_NAME` | var | migrate | `project:region:instance` |
-| `CLOUD_SQL_INSTANCE_NAME` | var | migrate | Instance name, for backups |
+| `CLOUD_SQL_CONNECTION_NAME` | var | deploy | `project:region:instance` |
+| `CLOUD_SQL_INSTANCE_NAME` | var | deploy | Instance name, for backups |
 | `CLOUD_RUN_SERVICE` | var | deploy | Cloud Run service name of this environment |
 
 No other variable is used.
@@ -126,13 +107,14 @@ No other variable is used.
 Environment rules:
 
 - `staging`: deployment branch `development`.
-- `production`: deployment branch `main`, and **Required reviewers** with the six repository admins. One approval is enough, and you can approve your own run. The rule applies to **Deploy production** and to **Migrate** for `production`. GitHub allows at most six reviewers. On the free plan, this rule works only while the repository is public.
+- `production`: deployment branch `main`, and **Required reviewers** with the six repository admins. One approval is enough, and you can approve your own run. GitHub allows at most six reviewers. On the free plan, this rule works only while the repository is public.
 
 ### Approve a production run
 
 1. In the repository on GitHub, open **Actions** and select the waiting run.
 2. Click **Review deployments**.
-3. Select **production**, then click **Approve and deploy** or **Reject**.
+3. Check whether `db/migrations` has files that are newer than the last successful production deploy. If it does, your approval also changes the production database. An earlier release that failed or was rejected can leave its files waiting too.
+4. Select **production**, then click **Approve and deploy** or **Reject**.
 
 Reject a run that you don't want to release. A waiting run can hold back newer production deploys, and it expires only after 30 days.
 
@@ -164,7 +146,7 @@ One project, one region (`asia-southeast1`). All of this is created by hand in t
   - `DATABASE_URL` in Cloud Run uses the Cloud SQL socket: `postgres://USER:PASS@/DB?host=/cloudsql/CONNECTION_NAME&pool_max_conns=N`. Production uses `pool_max_conns=3` and staging uses `pool_max_conns=2`. If you replace `DATABASE_URL`, for example to change the password, keep `pool_max_conns` in the new URL.
   - Max instances: 3 for production, 1 for staging. Min instances: 0 for both. Production has startup CPU boost on.
   - Staging is used only during development. Keep traffic off staging during the event, because it shares the database with production.
-  - `DATABASE_URL` in the GitHub environment (for Migrate) uses the proxy: `postgres://USER:PASS@127.0.0.1:5432/DB?sslmode=disable`. Migrate fails if `DB` is not `imf_staging` (staging) or `imf_prod` (production).
+  - `DATABASE_URL` in the GitHub environment (for migrations) uses the proxy: `postgres://USER:PASS@127.0.0.1:5432/DB?sslmode=disable`. The deploy fails if `DB` is not `imf_staging` (staging) or `imf_prod` (production).
   - Each service also needs `DATABASE_URL`, `SESSION_SECRET` (at least 32 characters, for example `openssl rand -base64 48`), `FRONTEND_URL` and the `GOOGLE_*` values (see `.env.example`). `FRONTEND_URL` and the Google values are required in prod.
   - The container listens on port 8080, the Cloud Run default. Do not change the port in the console.
   - After the first deploy, traffic is pinned to a revision. When you edit config in the Cloud Run console, keep "Serve this revision immediately" ticked. If you untick it, the new revision gets no traffic.
@@ -177,13 +159,14 @@ One project, one region (`asia-southeast1`). All of this is created by hand in t
 
 Staging and production share one Cloud SQL instance. A backup restore replaces the whole instance. It rolls back **both** databases.
 
-- The Migrate workflow makes a backup before every migration, for staging and for production.
-- If a **staging** migration fails, the log prints the backup id but no restore command. Don't restore it. Follow [If a migration fails](db/migrations.md#if-a-migration-fails).
-- If a **production** migration fails, the log prints the restore command and a warning. That command replaces the live server: it also rolls back the staging database and loses data written since the backup. Don't start with it. Follow [If a migration fails](db/migrations.md#if-a-migration-fails).
+- The deploy makes a backup before every production migration. It makes no backup for staging.
+- If a production migration fails, the log prints the backup id. Don't restore the backup onto the live server: that also rolls back the staging database and loses data written since the backup. Restore it to a new instance.
+- Follow [If a migration fails](db/migrations.md#if-a-migration-fails).
+- Cloud SQL allows five backups in 50 minutes, and refuses a backup while another operation runs. The nightly backup runs between 11 PM and 3 AM Bangkok time, so a production migration can fail at the backup step in that window. See [Run it again](db/migrations.md#run-it-again).
 
 ## Connection budget
 
-Both services and Migrate share the connection limit of `imf-db`. Check these numbers before you change max instances, `pool_max_conns` or the Cloud SQL tier.
+Both services and the migration step share the connection limit of `imf-db`. Check these numbers before you change max instances, `pool_max_conns` or the Cloud SQL tier.
 
 | Use | Connections |
 |---|---|
@@ -193,7 +176,7 @@ Both services and Migrate share the connection limit of `imf-db`. Check these nu
 | Usable by the apps and tools | 18 |
 | Production: 3 instances × `pool_max_conns=3` | 9 |
 | Staging: 1 instance × `pool_max_conns=2` | 2 |
-| Migrate and one `psql` session | 2 |
+| Migration step and one `psql` session | 2 |
 | Spare | 5 |
 
 - The most a service can open is max instances × `pool_max_conns`. Without `pool_max_conns`, pgx uses the greater of 4 or the CPU count.
