@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Intania-Music-Fest-2027/backend/internal/db"
@@ -29,71 +28,50 @@ func NewService(pool *pgxpool.Pool) *Service {
 }
 
 func (s *Service) Summary(ctx context.Context) (Summary, error) {
-	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
-	if err != nil {
-		return Summary{}, fmt.Errorf("begin: %w", err)
-	}
-	defer tx.Rollback(ctx)
-	q := db.New(tx)
+	q := db.New(s.pool)
 
 	target, err := q.GetRegistrationTarget(ctx)
 	if err != nil {
 		return Summary{}, fmt.Errorf("get registration target: %w", err)
 	}
-	totals, err := q.CountDashboardTotals(ctx)
+	rows, err := q.CountDashboard(ctx)
 	if err != nil {
-		return Summary{}, fmt.Errorf("count totals: %w", err)
-	}
-	genderRows, err := q.CountDashboardByGender(ctx)
-	if err != nil {
-		return Summary{}, fmt.Errorf("count by gender: %w", err)
-	}
-	yearRows, err := q.CountDashboardByYear(ctx)
-	if err != nil {
-		return Summary{}, fmt.Errorf("count by year: %w", err)
-	}
-	facultyRows, err := q.CountDashboardByFaculty(ctx)
-	if err != nil {
-		return Summary{}, fmt.Errorf("count by faculty: %w", err)
-	}
-	dayRows, err := q.CountDashboardByDay(ctx)
-	if err != nil {
-		return Summary{}, fmt.Errorf("count by day: %w", err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return Summary{}, fmt.Errorf("commit: %w", err)
+		return Summary{}, fmt.Errorf("count dashboard: %w", err)
 	}
 
-	genders := make(map[string]int, len(genderRows))
-	for _, r := range genderRows {
-		genders[r.Gender] = int(r.Members)
-	}
-	years := make(map[int]int, len(yearRows))
-	noYear := 0
-	for _, r := range yearRows {
-		if r.Year == nil {
-			noYear = int(r.Members)
-			continue
+	var total, invited, noYear, noFaculty int
+	genders := map[string]int{}
+	years := map[int]int{}
+	faculties := map[string]int{}
+	days := []DayCount{}
+	for _, r := range rows {
+		members := int(r.Members)
+		switch r.Kind {
+		case "total":
+			total = members
+			invited = int(r.Invited)
+		case "gender":
+			genders[r.Gender] = members
+		case "year":
+			if r.Year == nil {
+				noYear = members
+				continue
+			}
+			years[int(*r.Year)] = members
+		case "faculty":
+			if r.Faculty == nil {
+				noFaculty = members
+				continue
+			}
+			faculties[*r.Faculty] = members
+		case "day":
+			days = append(days, DayCount{Day: r.Day.Time, Count: members})
 		}
-		years[int(*r.Year)] = int(r.Members)
-	}
-	faculties := make(map[string]int, len(facultyRows))
-	noFaculty := 0
-	for _, r := range facultyRows {
-		if r.Faculty == nil {
-			noFaculty = int(r.Members)
-			continue
-		}
-		faculties[*r.Faculty] = int(r.Members)
-	}
-	days := make([]DayCount, 0, len(dayRows))
-	for _, r := range dayRows {
-		days = append(days, DayCount{Day: r.Day.Time, Count: int(r.Members)})
 	}
 
 	return Summary{
-		Total:     int(totals.Total),
-		Invited:   int(totals.Invited),
+		Total:     total,
+		Invited:   invited,
 		Target:    int(target),
 		ByGender:  ByGender(genders),
 		ByYear:    ByYear(years, noYear),

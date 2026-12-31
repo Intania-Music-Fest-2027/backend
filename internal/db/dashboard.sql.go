@@ -11,146 +11,65 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const countDashboardByDay = `-- name: CountDashboardByDay :many
-SELECT (created_at AT TIME ZONE 'Asia/Bangkok')::date AS day, count(*) AS members
-FROM users
-GROUP BY 1
-ORDER BY 1
+const countDashboard = `-- name: CountDashboard :many
+SELECT CASE
+           WHEN grouping(gender) = 0 THEN 'gender'
+           WHEN grouping(year) = 0 THEN 'year'
+           WHEN grouping(faculty) = 0 THEN 'faculty'
+           WHEN grouping(day) = 0 THEN 'day'
+           ELSE 'total'
+       END::text AS kind,
+       coalesce(gender, '')::text AS gender,
+       year,
+       faculty,
+       day::date AS day,
+       count(*) AS members,
+       count(invited_by) AS invited
+FROM (
+    SELECT gender, year, faculty, invited_by,
+           (created_at AT TIME ZONE 'Asia/Bangkok')::date AS day
+    FROM users
+) u
+GROUP BY GROUPING SETS ((), (gender), (year), (faculty), (day))
+ORDER BY day
 `
 
-type CountDashboardByDayRow struct {
+type CountDashboardRow struct {
+	Kind    string
+	Gender  string
+	Year    *int16
+	Faculty *string
 	Day     pgtype.Date
 	Members int64
-}
-
-func (q *Queries) CountDashboardByDay(ctx context.Context) ([]CountDashboardByDayRow, error) {
-	rows, err := q.db.Query(ctx, countDashboardByDay)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []CountDashboardByDayRow
-	for rows.Next() {
-		var i CountDashboardByDayRow
-		if err := rows.Scan(&i.Day, &i.Members); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const countDashboardByFaculty = `-- name: CountDashboardByFaculty :many
-SELECT faculty, count(*) AS members
-FROM users
-GROUP BY faculty
-`
-
-type CountDashboardByFacultyRow struct {
-	Faculty *string
-	Members int64
-}
-
-func (q *Queries) CountDashboardByFaculty(ctx context.Context) ([]CountDashboardByFacultyRow, error) {
-	rows, err := q.db.Query(ctx, countDashboardByFaculty)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []CountDashboardByFacultyRow
-	for rows.Next() {
-		var i CountDashboardByFacultyRow
-		if err := rows.Scan(&i.Faculty, &i.Members); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const countDashboardByGender = `-- name: CountDashboardByGender :many
-SELECT gender, count(*) AS members
-FROM users
-GROUP BY gender
-`
-
-type CountDashboardByGenderRow struct {
-	Gender  string
-	Members int64
-}
-
-func (q *Queries) CountDashboardByGender(ctx context.Context) ([]CountDashboardByGenderRow, error) {
-	rows, err := q.db.Query(ctx, countDashboardByGender)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []CountDashboardByGenderRow
-	for rows.Next() {
-		var i CountDashboardByGenderRow
-		if err := rows.Scan(&i.Gender, &i.Members); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const countDashboardByYear = `-- name: CountDashboardByYear :many
-SELECT year, count(*) AS members
-FROM users
-GROUP BY year
-`
-
-type CountDashboardByYearRow struct {
-	Year    *int16
-	Members int64
-}
-
-func (q *Queries) CountDashboardByYear(ctx context.Context) ([]CountDashboardByYearRow, error) {
-	rows, err := q.db.Query(ctx, countDashboardByYear)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []CountDashboardByYearRow
-	for rows.Next() {
-		var i CountDashboardByYearRow
-		if err := rows.Scan(&i.Year, &i.Members); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const countDashboardTotals = `-- name: CountDashboardTotals :one
-SELECT count(*) AS total, count(invited_by) AS invited
-FROM users
-`
-
-type CountDashboardTotalsRow struct {
-	Total   int64
 	Invited int64
 }
 
-func (q *Queries) CountDashboardTotals(ctx context.Context) (CountDashboardTotalsRow, error) {
-	row := q.db.QueryRow(ctx, countDashboardTotals)
-	var i CountDashboardTotalsRow
-	err := row.Scan(&i.Total, &i.Invited)
-	return i, err
+func (q *Queries) CountDashboard(ctx context.Context) ([]CountDashboardRow, error) {
+	rows, err := q.db.Query(ctx, countDashboard)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountDashboardRow
+	for rows.Next() {
+		var i CountDashboardRow
+		if err := rows.Scan(
+			&i.Kind,
+			&i.Gender,
+			&i.Year,
+			&i.Faculty,
+			&i.Day,
+			&i.Members,
+			&i.Invited,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getRegistrationTarget = `-- name: GetRegistrationTarget :one
