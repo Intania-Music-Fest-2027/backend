@@ -94,6 +94,7 @@ See `.env.example`. Keep it up to date when you add a variable.
 | [`docs/conventions.md`](docs/conventions.md) | Errors, database, config, logging, comments |
 | [`docs/testing.md`](docs/testing.md) | How to write tests |
 | [`docs/db/schema.md`](docs/db/schema.md) | What every table and field means |
+| [`docs/db/migrations.md`](docs/db/migrations.md) | Rules for a safe migration |
 | [`docs/deploy.md`](docs/deploy.md) | How deploys and migrations work |
 
 ## Layout

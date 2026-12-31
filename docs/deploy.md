@@ -14,7 +14,7 @@ Both databases live on one Cloud SQL instance.
 ## How a release works
 
 1. **Staging.** Merge the pull request into `development`. The push deploys to staging.
-2. **Production.** Merge `development` into `main` with a pull request. The push starts **Deploy production**. It deploys at once. There is no approval step. The test job must pass before the deploy runs. Nothing in this repository forces a pull request review. A direct push to `main` also deploys production.
+2. **Production.** Merge `development` into `main` with a pull request. The push starts **Deploy production**. The tests run first. Then the deploy waits until an admin approves it. See [Approve a production run](#approve-a-production-run).
 
 If the release has a new migration, follow [Releases with a migration](#releases-with-a-migration) instead.
 
@@ -37,21 +37,21 @@ The **Migrate** workflow reads the migration files from `development` for stagin
 5. Run `make sqlc`, then merge the pull request with the code and `internal/db` into `development`. Check staging.
 6. Merge `development` into `main`.
 
-Two rules keep this safe:
+Read [Migration guardrails](db/migrations.md) before you write the migration. Two rules matter most for the order above:
 
 - The live code must keep working after the migration. For example, give a new `NOT NULL` column a default. Without one, the migration fails if the table has rows, and the live code can't insert new ones.
 - Don't merge the code into `development` before step 4. The next merge into `main` would release it together with the migration.
 
 To remove a table or column, reverse the order: release the code that stops using it to both environments, then the migration. A query with `*` still uses every column, so list its columns first.
 
-You start **Migrate** by hand. Choose `staging` or `production` and type `MIGRATE_STAGING` or `MIGRATE_PRODUCTION`. It makes a Cloud SQL backup, then runs `goose up` through the Cloud SQL Auth Proxy. The environment branch rules allow staging only from `development` and production only from `main`. Nobody has to approve it.
+You start **Migrate** by hand. Choose `staging` or `production` and type `MIGRATE_STAGING` or `MIGRATE_PRODUCTION`. It makes a Cloud SQL backup, then runs `goose up` through the Cloud SQL Auth Proxy. The environment branch rules allow staging only from `development` and production only from `main`. For `production`, an admin must also approve the run.
 
 ## First deploy
 
 Do these steps in this order. GitHub only lets you run a manual workflow after the file exists on the default branch `main`.
 
 1. Merge the pull request into `development`. Staging deploys. Its database is still empty, so this is expected.
-2. Open and merge a pull request from `development` to `main`. **Deploy production** starts and deploys at once. Its database is still empty, so this is expected too. Endpoints that use tables fail until Migrate runs.
+2. Open and merge a pull request from `development` to `main`. **Deploy production** starts. Approve it. Its database is still empty, so this is expected too. Endpoints that use tables fail until Migrate runs.
 3. Run **Migrate** with target `staging` on branch `development`.
 4. Run **Migrate** with target `production` on branch `main`.
 
@@ -126,7 +126,26 @@ No other variable is used.
 Environment rules:
 
 - `staging`: deployment branch `development`.
-- `production`: deployment branch `main`. There is no Required reviewers rule, so a merge to `main` deploys production at once. The repository is public, so you can add this rule if you want an approval step. It would also apply to **Migrate** for `production`.
+- `production`: deployment branch `main`, and **Required reviewers** with the six repository admins. One approval is enough, and you can approve your own run. The rule applies to **Deploy production** and to **Migrate** for `production`. GitHub allows at most six reviewers. On the free plan, this rule works only while the repository is public.
+
+### Approve a production run
+
+1. In the repository on GitHub, open **Actions** and select the waiting run.
+2. Click **Review deployments**.
+3. Select **production**, then click **Approve and deploy** or **Reject**.
+
+Reject a run that you don't want to release. A waiting run can hold back newer production deploys, and it expires only after 30 days.
+
+## Branch rules
+
+Two rulesets protect the branches. Nobody can bypass them, including admins. To change them, open **Settings** > **Rules** > **Rulesets**.
+
+| Branch | Rules |
+|---|---|
+| `main` | Changes need a pull request. No approval is needed. No force push. Nobody can delete the branch |
+| `development` | No force push. Nobody can delete the branch. Direct pushes are allowed |
+
+GitHub doesn't block a merge into `main` when the tests fail. **Deploy production** runs the tests again and stops before the deploy if they fail.
 
 ## Google Cloud setup
 
@@ -159,8 +178,8 @@ One project, one region (`asia-southeast1`). All of this is created by hand in t
 Staging and production share one Cloud SQL instance. A backup restore replaces the whole instance. It rolls back **both** databases.
 
 - The Migrate workflow makes a backup before every migration, for staging and for production.
-- If a **staging** migration fails, the log prints the backup id but no restore command. Fix forward with a new migration.
-- If a **production** migration fails, the log prints the restore command and a warning. A restore also rolls back the staging database and loses data written since the backup. Prefer fixing forward.
+- If a **staging** migration fails, the log prints the backup id but no restore command. Don't restore it. Follow [If a migration fails](db/migrations.md#if-a-migration-fails).
+- If a **production** migration fails, the log prints the restore command and a warning. That command replaces the live server: it also rolls back the staging database and loses data written since the backup. Don't start with it. Follow [If a migration fails](db/migrations.md#if-a-migration-fails).
 
 ## Connection budget
 
