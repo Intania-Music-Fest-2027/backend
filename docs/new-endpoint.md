@@ -53,7 +53,7 @@ HTTP request
 | 8 | `internal/feature/codes/routes_test.go` | new, integration test (required) |
 | 9 | `internal/feature/codes/rules_test.go` | new, only when needed: unit test for `rules.go` with many cases |
 
-If the table needs a change, add a migration first (`make migration name=xxx`) and update [db/schema.md](db/schema.md) and `schema.dbml`.
+If the table needs a change, add a migration first (`make migration name=xxx`) and update [db/schema.md](db/schema.md) and `schema.dbml`. A new table or column goes in its own pull request, before the code. See [Releases with a migration](deploy.md#releases-with-a-migration).
 
 ### 1. Queries: `db/queries/codes.sql`
 

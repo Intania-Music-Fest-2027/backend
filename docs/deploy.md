@@ -13,15 +13,38 @@ Both databases live on one Cloud SQL instance.
 
 ## How a release works
 
-1. **Migrate first (if the release has new migrations).** Run the **Migrate** workflow by hand. Choose `staging` or `production` and type `MIGRATE_STAGING` or `MIGRATE_PRODUCTION`. It makes a Cloud SQL backup, then runs `goose up` through the Cloud SQL Auth Proxy.
-   - Staging runs only from `development`. The environment branch rule enforces this. The other gate is the typed confirmation `MIGRATE_STAGING`. Nobody has to approve it.
-   - Production runs only from `main`. The environment branch rule enforces this. The other gate is the typed confirmation `MIGRATE_PRODUCTION`. Nobody has to approve it.
-2. **Staging.** Merge the pull request into `development`. The push deploys to staging.
-3. **Production.** Merge `development` into `main` with a pull request. The push starts **Deploy production**. It deploys at once. There is no approval step. The test job must pass before the deploy runs. Nothing in this repository forces a pull request review. A direct push to `main` also deploys production.
+1. **Staging.** Merge the pull request into `development`. The push deploys to staging.
+2. **Production.** Merge `development` into `main` with a pull request. The push starts **Deploy production**. It deploys at once. There is no approval step. The test job must pass before the deploy runs. Nothing in this repository forces a pull request review. A direct push to `main` also deploys production.
+
+If the release has a new migration, follow [Releases with a migration](#releases-with-a-migration) instead.
 
 A deploy runs the tests, builds the image, and starts the new version with no traffic. Cloud Run checks that the new version starts. Traffic moves only if that check passes. If the check fails, traffic stays on the old version. See [Deploy health check](#deploy-health-check).
 
 To roll back a bad deploy, open the Cloud Run console, go to the service, and send 100% of traffic to the previous revision. Then fix the code with a new pull request.
+
+### Releases with a migration
+
+The **Migrate** workflow reads the migration files from `development` for staging and from `main` for production. So you must merge a migration before you can run it. A merge also starts a deploy, and the deploy can finish before Migrate does.
+
+**One pull request is fine** when the app works both with and without the migration, for example when the migration only adds or drops an index. Merge it into `development` and run **Migrate** for `staging`. Then merge `development` into `main` and run **Migrate** for `production`.
+
+**Use two pull requests** when the code needs a new table or column. Otherwise, requests that use it fail until Migrate finishes. Take the migration through both environments before the code:
+
+1. Merge a pull request with only the migration and its docs into `development`. Leave `internal/db` out. sqlc turns `*` in a query into a list of columns, so the app would ask for a new column before it exists.
+2. Run **Migrate** for `staging`.
+3. Merge `development` into `main`.
+4. Run **Migrate** for `production`.
+5. Run `make sqlc`, then merge the pull request with the code and `internal/db` into `development`. Check staging.
+6. Merge `development` into `main`.
+
+Two rules keep this safe:
+
+- The live code must keep working after the migration. For example, give a new `NOT NULL` column a default. Without one, the migration fails if the table has rows, and the live code can't insert new ones.
+- Don't merge the code into `development` before step 4. The next merge into `main` would release it together with the migration.
+
+To remove a table or column, reverse the order: release the code that stops using it to both environments, then the migration. A query with `*` still uses every column, so list its columns first.
+
+You start **Migrate** by hand. Choose `staging` or `production` and type `MIGRATE_STAGING` or `MIGRATE_PRODUCTION`. It makes a Cloud SQL backup, then runs `goose up` through the Cloud SQL Auth Proxy. The environment branch rules allow staging only from `development` and production only from `main`. Nobody has to approve it.
 
 ## First deploy
 
@@ -80,7 +103,7 @@ The deploy starts the new version with the Cloud Run tag `candidate` and no traf
 
 The tag has its own URL, for example `https://candidate---<service host>`. The workflow doesn't call it.
 
-Production ingress is **Internal** with **Allow traffic from external Application Load Balancers**. The `run.app` addresses of production, including the candidate URL, don't answer from the internet. A deploy doesn't change this setting. Staging allows all traffic, so you can open its candidate URL to test a version that has no traffic.
+Both services use the ingress setting **Internal** with **Allow traffic from external Application Load Balancers**. Their `run.app` addresses, including the candidate URLs, don't answer from the internet. So you can't open a version that has no traffic in your browser. A deploy doesn't change this setting.
 
 ## GitHub environment settings
 
@@ -103,7 +126,7 @@ No other variable is used.
 Environment rules:
 
 - `staging`: deployment branch `development`.
-- `production`: deployment branch `main`. There is no Required reviewers rule. The repository is private, and on this GitHub plan Required reviewers work only for public repositories. A merge to `main` deploys production at once.
+- `production`: deployment branch `main`. There is no Required reviewers rule, so a merge to `main` deploys production at once. The repository is public, so you can add this rule if you want an approval step. It would also apply to **Migrate** for `production`.
 
 ## Google Cloud setup
 
