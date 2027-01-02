@@ -115,7 +115,7 @@ func Register(public, admin huma.API, svc *Service, userID func(context.Context)
 	})
 }
 
-func toSettingsBody(row db.SiteSetting) settingsBody {
+func toSettingsBody(row db.GetSiteSettingsRow) settingsBody {
 	return settingsBody{
 		RegistrationPhase: PhaseOfRow(row),
 		GroupRankPageOpen: row.GroupRankPageOpen,

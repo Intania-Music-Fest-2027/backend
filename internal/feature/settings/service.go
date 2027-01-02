@@ -26,7 +26,7 @@ type Patch struct {
 	OtherInviteePoints *int32
 }
 
-func PhaseOfRow(row db.SiteSetting) Phase {
+func PhaseOfRow(row db.GetSiteSettingsRow) Phase {
 	return PhaseOf(row.RoundEngOpen, row.RoundChulaOpen, row.RoundExternalOpen)
 }
 
@@ -38,15 +38,15 @@ func NewService(pool *pgxpool.Pool) *Service {
 	return &Service{pool: pool}
 }
 
-func (s *Service) Get(ctx context.Context) (db.SiteSetting, error) {
+func (s *Service) Get(ctx context.Context) (db.GetSiteSettingsRow, error) {
 	row, err := db.New(s.pool).GetSiteSettings(ctx)
 	if err != nil {
-		return db.SiteSetting{}, readError(ctx, "get site settings", err)
+		return db.GetSiteSettingsRow{}, readError(ctx, "get site settings", err)
 	}
 	return row, nil
 }
 
-func (s *Service) Require(ctx context.Context, flag func(db.SiteSetting) bool) error {
+func (s *Service) Require(ctx context.Context, flag func(db.GetSiteSettingsRow) bool) error {
 	row, err := s.Get(ctx)
 	if err != nil {
 		return err
@@ -57,7 +57,7 @@ func (s *Service) Require(ctx context.Context, flag func(db.SiteSetting) bool) e
 	return nil
 }
 
-func (s *Service) Update(ctx context.Context, adminID uuid.UUID, p Patch) (db.SiteSetting, error) {
+func (s *Service) Update(ctx context.Context, adminID uuid.UUID, p Patch) (db.GetSiteSettingsRow, error) {
 	params := db.UpdateSiteSettingsParams{
 		GroupRankPageOpen:  p.GroupRankPageOpen,
 		RewardPageOpen:     p.RewardPageOpen,
@@ -69,34 +69,34 @@ func (s *Service) Update(ctx context.Context, adminID uuid.UUID, p Patch) (db.Si
 	if p.Phase != nil {
 		eng, chula, external := Rounds(*p.Phase)
 		if PhaseOf(eng, chula, external) != *p.Phase {
-			return db.SiteSetting{}, fmt.Errorf("unknown phase %q", *p.Phase)
+			return db.GetSiteSettingsRow{}, fmt.Errorf("unknown phase %q", *p.Phase)
 		}
 		params.RoundEngOpen, params.RoundChulaOpen, params.RoundExternalOpen = &eng, &chula, &external
 	}
 
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return db.SiteSetting{}, fmt.Errorf("begin update settings: %w", err)
+		return db.GetSiteSettingsRow{}, fmt.Errorf("begin update settings: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := db.New(tx)
 
 	old, err := q.LockSiteSettings(ctx)
 	if err != nil {
-		return db.SiteSetting{}, readError(ctx, "lock site settings", err)
+		return db.GetSiteSettingsRow{}, readError(ctx, "lock site settings", err)
 	}
 	row, err := q.UpdateSiteSettings(ctx, params)
 	if err != nil {
-		return db.SiteSetting{}, fmt.Errorf("update site settings: %w", err)
+		return db.GetSiteSettingsRow{}, fmt.Errorf("update site settings: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return db.SiteSetting{}, fmt.Errorf("commit update settings: %w", err)
+		return db.GetSiteSettingsRow{}, fmt.Errorf("commit update settings: %w", err)
 	}
 
-	changed := changes(old, row)
+	changed := changes(db.GetSiteSettingsRow(old), db.GetSiteSettingsRow(row))
 	attrs := append([]any{"admin_id", adminID, "changed", len(changed)}, changed...)
 	slog.InfoContext(ctx, "settings_updated", attrs...)
-	return row, nil
+	return db.GetSiteSettingsRow(row), nil
 }
 
 func readError(ctx context.Context, op string, err error) error {
@@ -107,7 +107,7 @@ func readError(ctx context.Context, op string, err error) error {
 	return fmt.Errorf("%s: %w", op, err)
 }
 
-func changes(old, cur db.SiteSetting) []any {
+func changes(old, cur db.GetSiteSettingsRow) []any {
 	var attrs []any
 	if o, c := PhaseOfRow(old), PhaseOfRow(cur); o != c {
 		attrs = append(attrs, slog.Group("registration_phase", "old", string(o), "new", string(c)))

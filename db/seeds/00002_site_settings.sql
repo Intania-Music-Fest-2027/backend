@@ -7,10 +7,6 @@ UPDATE site_settings SET
     reward_page_open = true,
     map_page_open = true,
     redeem_open = true,
-    reward_eng_visible = true,
-    reward_general_visible = true,
-    redemption_eng_open = true,
-    redemption_general_open = true,
     food_ticket_open = true,
     event_entry_open = true,
     scan_open = true;

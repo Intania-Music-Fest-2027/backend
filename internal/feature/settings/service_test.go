@@ -37,10 +37,10 @@ func TestRequire(t *testing.T) {
 	svc := settings.NewService(s.Pool)
 	setDB(t, s.Pool, "reward_page_open = true")
 
-	if err := svc.Require(context.Background(), func(r db.SiteSetting) bool { return r.RewardPageOpen }); err != nil {
+	if err := svc.Require(context.Background(), func(r db.GetSiteSettingsRow) bool { return r.RewardPageOpen }); err != nil {
 		t.Errorf("open: %v, want nil", err)
 	}
-	err := svc.Require(context.Background(), func(r db.SiteSetting) bool { return r.GroupRankPageOpen })
+	err := svc.Require(context.Background(), func(r db.GetSiteSettingsRow) bool { return r.GroupRankPageOpen })
 	var p *apierr.Problem
 	if !errors.As(err, &p) || p.Code != apierr.CodeFeatureClosed || p.Status != http.StatusForbidden || p.Detail != settings.ClosedDetail {
 		t.Errorf("closed: %v, want 403 FEATURE_CLOSED", err)
@@ -63,7 +63,7 @@ func TestGet_MissingRow(t *testing.T) {
 	if errors.As(err, &p) {
 		t.Errorf("missing row returned client error %v, want a 500", p.Code)
 	}
-	if err := svc.Require(context.Background(), func(db.SiteSetting) bool { return true }); err == nil {
+	if err := svc.Require(context.Background(), func(db.GetSiteSettingsRow) bool { return true }); err == nil {
 		t.Error("Require swallowed the missing row")
 	}
 	resp := s.Do(t, http.MethodGet, "/v1/settings", nil)
@@ -227,7 +227,7 @@ func TestRequire_ReadError(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	err := svc.Require(ctx, func(db.SiteSetting) bool { return false })
+	err := svc.Require(ctx, func(db.GetSiteSettingsRow) bool { return false })
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err %v, want the wrapped read error", err)
 	}
