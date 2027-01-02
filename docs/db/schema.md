@@ -141,10 +141,6 @@ erDiagram
         int other_inviter_points
         int other_invitee_points
         boolean redeem_open
-        boolean reward_eng_visible
-        boolean reward_general_visible
-        boolean redemption_eng_open
-        boolean redemption_general_open
         boolean food_ticket_open
         boolean event_entry_open
         boolean scan_open
@@ -380,7 +376,7 @@ Rewards users can spend points on. Every user can claim every reward.
 
 ### redemptions
 
-One row each time a user claims a reward, written when a staff member confirms it. The table, enum, and setting names still say "redemption" (see [GLOSSARY.md](../../GLOSSARY.md)).
+One row each time a user claims a reward, written when a staff member confirms it. The table and enum names still say "redemption" (see [GLOSSARY.md](../../GLOSSARY.md)).
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -436,10 +432,6 @@ A single row (`CHECK (id = 1)`) holding every admin switch and number. The migra
 | `other_inviter_points` | 1 | Points to the inviter otherwise |
 | `other_invitee_points` | 1 | Points to the invitee otherwise. |
 | `redeem_open` | false | Users can type admin codes (after sign-up) |
-| `reward_eng_visible` | false | Not used. A later migration drops it |
-| `reward_general_visible` | false | Not used. A later migration drops it |
-| `redemption_eng_open` | false | Not used. A later migration drops it |
-| `redemption_general_open` | false | Not used. A later migration drops it |
 | `food_ticket_open` | false | Staff can scan food-ticket pickup |
 | `event_entry_open` | false | Staff can scan event entry |
 | `scan_open` | false | Staff can scan at activities |

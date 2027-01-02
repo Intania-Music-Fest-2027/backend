@@ -404,27 +404,23 @@ type SignupEvent struct {
 }
 
 type SiteSetting struct {
-	ID                    int16
-	RoundEngOpen          bool
-	RoundChulaOpen        bool
-	RoundExternalOpen     bool
-	GroupRankPageOpen     bool
-	RewardPageOpen        bool
-	MapPageOpen           bool
-	EngInviterPoints      int32
-	EngInviteePoints      int32
-	OtherInviterPoints    int32
-	OtherInviteePoints    int32
-	RedeemOpen            bool
-	RewardEngVisible      bool
-	RewardGeneralVisible  bool
-	RedemptionEngOpen     bool
-	RedemptionGeneralOpen bool
-	FoodTicketOpen        bool
-	EventEntryOpen        bool
-	ScanOpen              bool
-	RegistrationTarget    int32
-	UpdatedAt             pgtype.Timestamptz
+	ID                 int16
+	RoundEngOpen       bool
+	RoundChulaOpen     bool
+	RoundExternalOpen  bool
+	GroupRankPageOpen  bool
+	RewardPageOpen     bool
+	MapPageOpen        bool
+	EngInviterPoints   int32
+	EngInviteePoints   int32
+	OtherInviterPoints int32
+	OtherInviteePoints int32
+	RedeemOpen         bool
+	FoodTicketOpen     bool
+	EventEntryOpen     bool
+	ScanOpen           bool
+	RegistrationTarget int32
+	UpdatedAt          pgtype.Timestamptz
 }
 
 type User struct {
