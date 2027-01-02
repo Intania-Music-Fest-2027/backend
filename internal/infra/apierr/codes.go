@@ -29,7 +29,6 @@ const (
 	CodeMethodNotAllowed   Code = "METHOD_NOT_ALLOWED"
 	CodeNotFound           Code = "NOT_FOUND"
 	CodeNotReady           Code = "NOT_READY"
-	CodeNotRegistered      Code = "NOT_REGISTERED"
 	CodePayloadTooLarge    Code = "PAYLOAD_TOO_LARGE"
 	CodeQRExpired          Code = "QR_EXPIRED"
 	CodeQRInvalid          Code = "QR_INVALID"
@@ -67,7 +66,6 @@ var registry = map[Code]codeInfo{
 	CodeMethodNotAllowed:   {Status: http.StatusMethodNotAllowed, Description: "The HTTP method is not allowed for this resource."},
 	CodeNotFound:           {Status: http.StatusNotFound, Description: "The resource does not exist."},
 	CodeNotReady:           {Status: http.StatusServiceUnavailable, Description: "The server is running but a dependency, such as the database, is not reachable."},
-	CodeNotRegistered:      {Status: http.StatusNotFound, Description: "The signed-in user has not signed up yet."},
 	CodePayloadTooLarge:    {Status: http.StatusRequestEntityTooLarge, Description: "The request body is larger than the limit."},
 	CodeQRExpired:          {Status: http.StatusBadRequest, Description: "The QR code has expired."},
 	CodeQRInvalid:          {Status: http.StatusBadRequest, Description: "The QR code is not valid."},

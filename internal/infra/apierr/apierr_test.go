@@ -43,7 +43,6 @@ var allCodes = []apierr.Code{
 	apierr.CodeMethodNotAllowed,
 	apierr.CodeNotFound,
 	apierr.CodeNotReady,
-	apierr.CodeNotRegistered,
 	apierr.CodePayloadTooLarge,
 	apierr.CodeQRExpired,
 	apierr.CodeQRInvalid,

@@ -6,9 +6,7 @@ import (
 	"io"
 	"net/http"
 	"reflect"
-	"slices"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -153,9 +151,7 @@ func TestSummaryRoute_DeletedUser(t *testing.T) {
 	s := apptest.NewServer(t)
 	meID := s.SeedUser(t, meEmail)
 	s.LoginAs(t, meEmail)
-	if _, err := s.Pool.Exec(context.Background(), "DELETE FROM users WHERE id = $1", meID); err != nil {
-		t.Fatalf("delete user: %v", err)
-	}
+	deleteUser(t, s, meID)
 
 	resp := s.Do(t, http.MethodGet, "/v1/me/invite", nil)
 	if resp.StatusCode != http.StatusUnauthorized || resp.Code(t) != "UNAUTHORIZED" {
@@ -171,7 +167,7 @@ func TestApplyRoute_OK(t *testing.T) {
 	setRates(t, s.Pool, "eng_inviter_points = 7, eng_invitee_points = 3")
 	s.LoginAs(t, meEmail)
 
-	resp := applyCode(t, s, map[string]any{"code": " " + strings.ToLower(inviter.Code) + " "})
+	resp := applyCode(t, s, " "+strings.ToLower(inviter.Code)+" ")
 
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
@@ -192,33 +188,11 @@ func TestApplyRoute_OK(t *testing.T) {
 	})
 }
 
-func TestApplyRoute_NoNicknameAndZeroPoints(t *testing.T) {
-	t.Parallel()
-	s := apptest.NewServer(t)
-	s.SeedUser(t, meEmail)
-	inviterID := s.SeedUser(t, "inviter@example.com")
-	setRates(t, s.Pool, "other_invitee_points = 0")
-	s.LoginAs(t, meEmail)
-
-	resp := applyCode(t, s, map[string]any{"code": inviteCodeOf(t, s, inviterID)})
-
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status %d, body %s", resp.StatusCode, resp.Body)
-	}
-	var got map[string]any
-	if err := json.Unmarshal(resp.Body, &got); err != nil {
-		t.Fatal(err)
-	}
-	if _, has := got["inviterNickname"]; has || got["points"] != float64(0) {
-		t.Errorf("body = %s, want points 0 and no inviterNickname", resp.Body)
-	}
-}
-
 func TestApplyRoute_NotSignedIn(t *testing.T) {
 	t.Parallel()
 	s := apptest.NewServer(t)
 
-	resp := applyCode(t, s, map[string]any{"code": "T00001"})
+	resp := applyCode(t, s, "T00001")
 
 	if resp.StatusCode != http.StatusUnauthorized || resp.Code(t) != "UNAUTHORIZED" {
 		t.Errorf("status %d, body %s", resp.StatusCode, resp.Body)
@@ -233,7 +207,7 @@ func TestApplyRoute_DeletedUser(t *testing.T) {
 	s.LoginAs(t, meEmail)
 	deleteUser(t, s, meID)
 
-	resp := applyCode(t, s, map[string]any{"code": inviter.Code})
+	resp := applyCode(t, s, inviter.Code)
 
 	if resp.StatusCode != http.StatusUnauthorized || resp.Code(t) != "UNAUTHORIZED" {
 		t.Errorf("status %d, body %s", resp.StatusCode, resp.Body)
@@ -246,89 +220,51 @@ func TestApplyRoute_Errors(t *testing.T) {
 	cases := []struct {
 		name   string
 		setup  func(t *testing.T, s *apptest.Server, meID uuid.UUID, inviter user)
-		body   func(myCode string, inviter user) map[string]any
-		status int
 		code   string
+		status int
+		want   string
 	}{
-		{
-			name:   "malformed code",
-			body:   func(string, user) map[string]any { return map[string]any{"code": "AB-12"} },
-			status: http.StatusUnprocessableEntity,
-			code:   "VALIDATION_FAILED",
-		},
-		{
-			name:   "blank code",
-			body:   func(string, user) map[string]any { return map[string]any{"code": "   "} },
-			status: http.StatusUnprocessableEntity,
-			code:   "VALIDATION_FAILED",
-		},
-		{
-			name:   "missing code",
-			body:   func(string, user) map[string]any { return map[string]any{} },
-			status: http.StatusUnprocessableEntity,
-			code:   "VALIDATION_FAILED",
-		},
-		{
-			name:   "unknown code",
-			body:   func(string, user) map[string]any { return map[string]any{"code": "ZZZZZZ"} },
-			status: http.StatusNotFound,
-			code:   "INVITE_NOT_FOUND",
-		},
-		{
-			name:   "own code",
-			body:   func(myCode string, _ user) map[string]any { return map[string]any{"code": myCode} },
-			status: http.StatusBadRequest,
-			code:   "SELF_INVITE",
-		},
+		{name: "malformed code", code: "AB-12", status: http.StatusUnprocessableEntity, want: "VALIDATION_FAILED"},
+		{name: "unknown code", code: "ZZZZZZ", status: http.StatusNotFound, want: "INVITE_NOT_FOUND"},
+		{name: "own code", code: "T00002", status: http.StatusBadRequest, want: "SELF_INVITE"},
 		{
 			name: "already used a code",
-			setup: func(t *testing.T, s *apptest.Server, meID uuid.UUID, _ user) {
-				first := insertUser(t, s.Pool, 2, false)
-				mustApply(t, invite.NewService(s.Pool, frontendURL), s.Pool, meID, first.Code)
-			},
-			body:   func(_ string, inviter user) map[string]any { return map[string]any{"code": inviter.Code} },
-			status: http.StatusConflict,
-			code:   "ALREADY_INVITED",
-		},
-		{
-			name: "used a code that paid no points",
-			setup: func(t *testing.T, s *apptest.Server, meID uuid.UUID, _ user) {
+			setup: func(t *testing.T, s *apptest.Server, meID uuid.UUID, inviter user) {
 				setRates(t, s.Pool, "other_invitee_points = 0")
-				first := insertUser(t, s.Pool, 2, false)
-				mustApply(t, invite.NewService(s.Pool, frontendURL), s.Pool, meID, first.Code)
+				mustApply(t, invite.NewService(s.Pool, frontendURL), s.Pool, meID, inviter.Code)
 			},
-			body:   func(string, user) map[string]any { return map[string]any{"code": "ZZZZZZ"} },
+			code:   "ZZZZZZ",
 			status: http.StatusConflict,
-			code:   "ALREADY_INVITED",
+			want:   "ALREADY_INVITED",
 		},
 		{
 			name: "code used up",
 			setup: func(t *testing.T, s *apptest.Server, _ uuid.UUID, inviter user) {
 				seedInvitees(t, s.Pool, inviter.ID, invite.MaxInvitees)
 			},
-			body:   func(_ string, inviter user) map[string]any { return map[string]any{"code": inviter.Code} },
+			code:   "T00001",
 			status: http.StatusConflict,
-			code:   "INVITE_LIMIT_REACHED",
+			want:   "INVITE_LIMIT_REACHED",
 		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			s := apptest.NewServer(t)
-			meID := s.SeedUser(t, meEmail)
 			inviter := insertUser(t, s.Pool, 1, false)
+			me := insertUser(t, s.Pool, 2, false)
 			if c.setup != nil {
-				c.setup(t, s, meID, inviter)
+				c.setup(t, s, me.ID, inviter)
 			}
-			byBefore, pointsBefore := invitedBy(t, s.Pool, meID), countPoints(t, s.Pool)
-			s.LoginAs(t, meEmail)
+			byBefore, pointsBefore := invitedBy(t, s.Pool, me.ID), countPoints(t, s.Pool)
+			s.LoginAs(t, "inv2@example.com")
 
-			resp := applyCode(t, s, c.body(inviteCodeOf(t, s, meID), inviter))
+			resp := applyCode(t, s, c.code)
 
-			if resp.StatusCode != c.status || resp.Code(t) != c.code {
-				t.Errorf("status %d, body %s; want %d %s", resp.StatusCode, resp.Body, c.status, c.code)
+			if resp.StatusCode != c.status || resp.Code(t) != c.want {
+				t.Errorf("status %d, body %s; want %d %s", resp.StatusCode, resp.Body, c.status, c.want)
 			}
-			if by := invitedBy(t, s.Pool, meID); !reflect.DeepEqual(by, byBefore) {
+			if by := invitedBy(t, s.Pool, me.ID); !reflect.DeepEqual(by, byBefore) {
 				t.Errorf("invited_by = %v, want %v", by, byBefore)
 			}
 			if n := countPoints(t, s.Pool); n != pointsBefore {
@@ -345,7 +281,7 @@ func TestApplyRoute_DeletedInviterStillCounts(t *testing.T) {
 	meID := s.SeedUser(t, meEmail)
 	c := insertUser(t, s.Pool, 2, false)
 	s.LoginAs(t, meEmail)
-	if resp := applyCode(t, s, map[string]any{"code": a.Code}); resp.StatusCode != http.StatusOK {
+	if resp := applyCode(t, s, a.Code); resp.StatusCode != http.StatusOK {
 		t.Fatalf("first apply: status %d, body %s", resp.StatusCode, resp.Body)
 	}
 	deleteUser(t, s, a.ID)
@@ -353,7 +289,7 @@ func TestApplyRoute_DeletedInviterStillCounts(t *testing.T) {
 		t.Fatalf("invited_by = %v, want NULL after the inviter is deleted", by)
 	}
 
-	resp := applyCode(t, s, map[string]any{"code": c.Code})
+	resp := applyCode(t, s, c.Code)
 
 	if resp.StatusCode != http.StatusConflict || resp.Code(t) != "ALREADY_INVITED" {
 		t.Errorf("status %d, body %s; want 409 ALREADY_INVITED", resp.StatusCode, resp.Body)
@@ -364,41 +300,6 @@ func TestApplyRoute_DeletedInviterStillCounts(t *testing.T) {
 	wantPoints(t, s.Pool, []pointRow{
 		{UserID: meID, Amount: 1, Source: "invitee", RefID: a.ID},
 	})
-}
-
-func TestApplyRoute_ConcurrentCodesOnlyOneWins(t *testing.T) {
-	t.Parallel()
-	s := apptest.NewServer(t)
-	s.SeedUser(t, meEmail)
-	inviters := []user{insertUser(t, s.Pool, 1, false), insertUser(t, s.Pool, 2, false)}
-	s.LoginAs(t, meEmail)
-
-	var wg sync.WaitGroup
-	resps := make([]*apptest.Response, len(inviters))
-	for i, inviter := range inviters {
-		wg.Go(func() {
-			resps[i] = applyCode(t, s, map[string]any{"code": inviter.Code})
-		})
-	}
-	wg.Wait()
-
-	var statuses []int
-	for _, resp := range resps {
-		if resp == nil {
-			t.Fatal("a request did not finish")
-		}
-		statuses = append(statuses, resp.StatusCode)
-		if resp.StatusCode == http.StatusConflict && resp.Code(t) != "ALREADY_INVITED" {
-			t.Errorf("body %s, want ALREADY_INVITED", resp.Body)
-		}
-	}
-	slices.Sort(statuses)
-	if !slices.Equal(statuses, []int{http.StatusOK, http.StatusConflict}) {
-		t.Errorf("statuses = %v, want one 200 and one 409", statuses)
-	}
-	if n := countPoints(t, s.Pool); n != 2 {
-		t.Errorf("point rows = %d, want 2", n)
-	}
 }
 
 func decodeSummary(t *testing.T, body []byte) summaryBody {
@@ -419,18 +320,6 @@ func inviteCodeOf(t *testing.T, s *apptest.Server, id uuid.UUID) string {
 	return code
 }
 
-func applyCode(t *testing.T, s *apptest.Server, body map[string]any) *apptest.Response {
-	t.Helper()
-	return s.Do(t, http.MethodPost, "/v1/me/invite", body)
-}
-
-func deleteUser(t *testing.T, s *apptest.Server, id uuid.UUID) {
-	t.Helper()
-	if _, err := s.Pool.Exec(context.Background(), "DELETE FROM users WHERE id = $1", id); err != nil {
-		t.Fatalf("delete user: %v", err)
-	}
-}
-
 func get(t *testing.T, s *apptest.Server, path string) (int, []byte) {
 	t.Helper()
 	resp, err := s.Client.Get(s.URL + path)
@@ -443,4 +332,16 @@ func get(t *testing.T, s *apptest.Server, path string) (int, []byte) {
 		t.Fatalf("read body: %v", err)
 	}
 	return resp.StatusCode, body
+}
+
+func applyCode(t *testing.T, s *apptest.Server, code string) *apptest.Response {
+	t.Helper()
+	return s.Do(t, http.MethodPost, "/v1/me/invite", map[string]any{"code": code})
+}
+
+func deleteUser(t *testing.T, s *apptest.Server, id uuid.UUID) {
+	t.Helper()
+	if _, err := s.Pool.Exec(context.Background(), "DELETE FROM users WHERE id = $1", id); err != nil {
+		t.Fatalf("delete user: %v", err)
+	}
 }

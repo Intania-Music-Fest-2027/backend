@@ -135,7 +135,7 @@ func Register(public, user, admin huma.API, svc *Service) {
 		if err != nil {
 			return nil, err
 		}
-		res, err := svc.Redeem(ctx, userID, in.Body.Code)
+		res, err := svc.ApplyLate(ctx, userID, in.Body.Code)
 		if err != nil {
 			return nil, err
 		}

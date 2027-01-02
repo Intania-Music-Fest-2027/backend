@@ -79,7 +79,7 @@ type Inviter struct {
 	InvitePoints int64
 }
 
-func (s *Service) Redeem(ctx context.Context, userID uuid.UUID, rawCode string) (Result, error) {
+func (s *Service) ApplyLate(ctx context.Context, userID uuid.UUID, rawCode string) (Result, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return Result{}, fmt.Errorf("begin: %w", err)
@@ -87,10 +87,6 @@ func (s *Service) Redeem(ctx context.Context, userID uuid.UUID, rawCode string) 
 	defer tx.Rollback(ctx)
 
 	res, err := s.Apply(ctx, db.New(tx), userID, rawCode)
-	var p *apierr.Problem
-	if errors.As(err, &p) && p.Code == apierr.CodeNotRegistered {
-		return Result{}, apierr.New(apierr.CodeUnauthorized, auth.AccountGoneDetail)
-	}
 	if err != nil {
 		return Result{}, err
 	}
@@ -109,7 +105,7 @@ func (s *Service) Apply(ctx context.Context, q *db.Queries, inviteeID uuid.UUID,
 
 	invitedBy, err := q.LockUserForInvite(ctx, inviteeID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return Result{}, apierr.New(apierr.CodeNotRegistered, "The user has not signed up.")
+		return Result{}, apierr.New(apierr.CodeUnauthorized, auth.AccountGoneDetail)
 	}
 	if err != nil {
 		return Result{}, fmt.Errorf("lock user for invite: %w", err)
