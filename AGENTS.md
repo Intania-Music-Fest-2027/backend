@@ -9,6 +9,7 @@ Backend of Intania Music Fest 2027. Go 1.27, chi + Huma v2, PostgreSQL 18 with p
 | add or change a feature | [docs/architecture.md](docs/architecture.md) |
 | add an endpoint | [docs/new-endpoint.md](docs/new-endpoint.md) |
 | write code (errors, database, config, logging, comments) | [docs/conventions.md](docs/conventions.md) |
+| name something, or write API text or docs | [GLOSSARY.md](GLOSSARY.md) |
 | write tests | [docs/testing.md](docs/testing.md) |
 | touch tables or queries | [docs/db/schema.md](docs/db/schema.md) |
 | write a migration | [docs/db/migrations.md](docs/db/migrations.md) |
@@ -23,6 +24,7 @@ Docs are part of the change. If your change makes a doc wrong or incomplete, fix
 | a migration (table, column, enum, index) | [docs/db/schema.md](docs/db/schema.md) and [schema.dbml](docs/db/schema.dbml) |
 | a module, its layer, or a "Not built yet" item | [docs/architecture.md](docs/architecture.md) |
 | a code rule or pattern | [docs/conventions.md](docs/conventions.md) |
+| a domain word | [GLOSSARY.md](GLOSSARY.md) |
 | test setup or `apptest` | [docs/testing.md](docs/testing.md) |
 | a workflow, secret or GitHub variable | [docs/deploy.md](docs/deploy.md) |
 | an env variable | `.env.example` |

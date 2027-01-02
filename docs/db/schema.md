@@ -165,7 +165,7 @@ erDiagram
 
 - **`id`:** UUIDv7, default `uuidv7()`. Exceptions: `site_settings` (always `1`) and `attendance` (no id; PK is `(user_id, kind)`).
 - **`created_at`:** when the row was created. On event tables (`scans`, `redeems`, `redemptions`, `attendance`, `signup_events`) that is the moment the event happened.
-- **`created_by`:** the user who caused the row. For example: the staff member who scanned or confirmed a redemption, or the admin who adjusted points. NULL if done by the system or by the user themselves, or if that account was deleted.
+- **`created_by`:** the user who caused the row. For example: the staff member who scanned or confirmed a claim, or the admin who adjusted points. NULL if done by the system or by the user themselves, or if that account was deleted.
 - **`updated_at`:** only on tables that get edited (`users`, `site_settings`). The database sets it with a `BEFORE UPDATE` trigger, so the app never writes it.
 - **`points`:** always a points amount. What it means depends on the table (earned per use, cost, or amount charged).
 - **`allow_repeat`:** the same user can do it again, with no limit.
@@ -178,7 +178,7 @@ erDiagram
 |---|---|
 | `user_type` | `eng_student` Engineering student · `chula_student` other Chula student · `chula_staff` Chula staff · `chula_alumni` Chula alumni · `other` general public |
 | `registration_round` | `eng` Engineering early-bird round · `chula` Chula round · `external` Gmail / outside round |
-| `role` | `user` attendee · `staff` uses every scan page (food ticket, entry, activities, reward redemption) · `admin` all back office, including changing other users' roles (never their own) |
+| `role` | `user` attendee · `staff` uses every scan page (food ticket, entry, activities, reward claims) · `admin` all back office, including changing other users' roles (never their own) |
 | `point_source` | `inviter` · `invitee` · `redeem` · `scan` · `redemption` · `admin` (see [point_transactions](#point_transactions)) |
 | `reward_category` | `eng_exclusive` Engineering-only · `general` everyone |
 | `attendance_kind` | `food_ticket` food ticket pickup · `event_entry` event entry |
@@ -216,7 +216,7 @@ Everyone who has signed up, including staff and admins. A row is created only wh
 
 **Invite flow** (`internal/feature/invite`). Codes are generated from `23456789ABCDEFGHJKMNPQRSTUVWXYZ` (no look-alikes). Input is trimmed and upper-cased, then must be 6 chars `0-9A-Z`. Applying a code runs in one transaction: lock the invitee row (`FOR NO KEY UPDATE`, which does not block the foreign-key checks of other invites), reject `ALREADY_INVITED` (409) when `invited_by` is set or the invitee already has an `invitee` row in `point_transactions`, take a transaction-level advisory lock on the code (`pg_advisory_xact_lock`), so requests with the same code run one after another, reject `INVITE_NOT_FOUND` (404) / `SELF_INVITE` (400), count the inviter's users (`users.invited_by` = the inviter, of any role) and reject `INVITE_LIMIT_REACHED` (409) when the count is already 100 (`invite.MaxInvitees`, a constant, not a setting), read the rates from `site_settings` at that moment, set `invited_by` only while it is NULL, then write one `inviter` row and one `invitee` row in `point_transactions` (`created_by` NULL). A rate of 0 writes no row, because `amount <> 0`. `eng_granted` is never touched. The cap is checked only when a code is applied: an inviter who already has more than 100 invitees keeps them, and an invitee deleted later frees a slot, because the count comes from `users`. The inviter keeps the `inviter` points of a deleted invitee, so a freed slot can earn points again. The lock is on the code, not on the inviter's row, because a row lock would block the invitee-row lock of two users who invite each other. `GET /v1/invite/{code}` (public) returns 200 `{ valid, inviterNickname }` for known and unknown codes alike, so it can't be used to find which codes exist. `GET /v1/me/invite` (signed in) returns the user's `inviteCode`, `inviteLink`, `invitedCount`, `invitePoints`, `invited` and `inviterNickname`, or 401 `UNAUTHORIZED` if the user row is gone (like `GET /v1/me`). Its `invitePoints` is the sum of the user's `inviter` rows only (points for friends they invited, not their own invitee bonus).
 
-**Late code entry** (`POST /v1/me/invite`, signed in). A user who has not used an invite code sends `{ "code": "38KHWR" }` and the invite flow above runs in its own transaction. It is always open: no registration phase or setting turns it off. It returns 200 `{ points, inviterNickname }`. `points` is what this user earned, and can be 0. `inviterNickname` is missing when the inviter has no nickname. Errors: `VALIDATION_FAILED` (422) for a missing, blank or malformed code, `INVITE_NOT_FOUND` (404), `SELF_INVITE` (400), `ALREADY_INVITED` (409), `INVITE_LIMIT_REACHED` (409), and 401 `UNAUTHORIZED` if the user row is gone. Sign-up and late entry share the limit of 100.
+**Late code entry** (`POST /v1/me/invite`, signed in). A user who has not used an invite code sends `{ "code": "38KHWR" }` and the invite flow above runs in its own transaction. It is always open: no registration phase or setting turns it off. It returns 200 `{ points, inviterNickname }`. `points` is what this user earned, and can be 0. `inviterNickname` is missing when the inviter has no nickname. Errors: `VALIDATION_FAILED` (422) for a missing, blank, or malformed code, `INVITE_NOT_FOUND` (404), `SELF_INVITE` (400), `ALREADY_INVITED` (409), `INVITE_LIMIT_REACHED` (409), and 401 `UNAUTHORIZED` if the user row is gone. Sign-up and late entry share the limit of 100.
 
 **Deleted inviter.** When the inviter's account is deleted, the invitee keeps the points and the `invitee` row (its `ref_id` still holds the deleted id), and `invited_by` becomes NULL. That user cannot enter another code, because the `invitee` row exists. `GET /v1/me/invite` then returns `invited` false. Known gap: when the invitee rate was 0, no `invitee` row exists, so after the inviter is deleted that user can enter a code again.
 
@@ -380,7 +380,7 @@ Rewards users can spend points on.
 | `points` | integer | Points it costs |
 | `stock` | integer | Total available. NULL = unlimited. Remaining = `stock − COUNT(redemptions)` |
 | `sort_order` | integer | Display order, lower first |
-| `allow_repeat` | boolean | The same user can redeem it again |
+| `allow_repeat` | boolean | The same user can claim it again |
 | `is_visible` | boolean | Per-item show/hide; category-wide switches are in `site_settings` |
 | `created_at` | timestamptz | |
 
@@ -388,17 +388,17 @@ Rewards users can spend points on.
 
 ### redemptions
 
-One row each time a user redeems a reward, written when a staff member confirms it.
+One row each time a user claims a reward, written when a staff member confirms it. The table, enum, and setting names still say "redemption" (see [GLOSSARY.md](../../GLOSSARY.md)).
 
 | Field | Type | Meaning |
 |---|---|---|
 | `id` | uuid PK | |
-| `user_id` | uuid FK → users | Who redeemed. **on delete: set null** (row kept so stock stays correct) |
+| `user_id` | uuid FK → users | Who claimed. **on delete: set null** (row kept so stock stays correct) |
 | `reward_id` | uuid FK → rewards | **on delete: restrict** |
 | `points` | integer | Points charged, at the price of that moment |
 | `created_by` | uuid FK → users | The staff member who confirmed. **on delete: set null** |
-| `idempotency_key` | uuid UK | Carried in the redemption QR, so the same QR can't be redeemed twice |
-| `created_at` | timestamptz | Redeemed at |
+| `idempotency_key` | uuid UK | Carried in the claim QR, so the same QR can't be used twice |
+| `created_at` | timestamptz | Claimed at |
 
 **Indexes:** `(user_id, created_at)` · `reward_id`
 
@@ -446,8 +446,8 @@ A single row (`CHECK (id = 1)`) holding every admin switch and number. The migra
 | `redeem_open` | false | Users can type admin codes (after sign-up) |
 | `reward_eng_visible` | false | `eng_exclusive` rewards visible |
 | `reward_general_visible` | false | `general` rewards visible |
-| `redemption_eng_open` | false | `eng_exclusive` rewards can be redeemed |
-| `redemption_general_open` | false | `general` rewards can be redeemed |
+| `redemption_eng_open` | false | `eng_exclusive` rewards can be claimed |
+| `redemption_general_open` | false | `general` rewards can be claimed |
 | `food_ticket_open` | false | Staff can scan food-ticket pickup |
 | `event_entry_open` | false | Staff can scan event entry |
 | `scan_open` | false | Staff can scan at activities |
