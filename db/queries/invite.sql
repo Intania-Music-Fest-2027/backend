@@ -15,6 +15,12 @@ FROM users
 WHERE id = $1
 FOR NO KEY UPDATE;
 
+-- name: HasInviteePoints :one
+SELECT EXISTS (
+    SELECT 1 FROM point_transactions
+    WHERE user_id = $1 AND source = 'invitee'
+);
+
 -- name: SetInvitedBy :execrows
 UPDATE users
 SET invited_by = @inviter_id

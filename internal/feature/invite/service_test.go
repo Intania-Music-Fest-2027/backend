@@ -237,13 +237,7 @@ func TestApply_ConcurrentOnLastSlotsNeverPassesTheLimit(t *testing.T) {
 	svc, pool := newService(t)
 	const free, n = 2, 8
 	inviter := insertUser(t, pool, 1, false)
-	if _, err := pool.Exec(context.Background(), `
-INSERT INTO users (email, user_type, user_type_other, first_name, last_name, phone, gender, invite_code, round, invited_by, role)
-SELECT 'full' || i || '@example.com', 'other', 'Friend', 'Test', 'User', '0812345678', 'unspecified',
-       'Z' || lpad(i::text, 5, '0'), 'external', $1, (ARRAY['user', 'staff', 'admin'])[1 + i % 3]::role
-FROM generate_series(1, $2::int) AS i`, inviter.ID, invite.MaxInvitees-free); err != nil {
-		t.Fatalf("seed invitees: %v", err)
-	}
+	seedInvitees(t, pool, inviter.ID, invite.MaxInvitees-free)
 	invitees := make([]user, n)
 	for i := range n {
 		invitees[i] = insertUser(t, pool, i+2, false)
@@ -542,6 +536,17 @@ func countPoints(t *testing.T, pool *pgxpool.Pool) int {
 		t.Fatalf("count points: %v", err)
 	}
 	return n
+}
+
+func seedInvitees(t *testing.T, pool *pgxpool.Pool, inviterID uuid.UUID, n int) {
+	t.Helper()
+	if _, err := pool.Exec(context.Background(), `
+INSERT INTO users (email, user_type, user_type_other, first_name, last_name, phone, gender, invite_code, round, invited_by, role)
+SELECT 'full' || i || '@example.com', 'other', 'Friend', 'Test', 'User', '0812345678', 'unspecified',
+       'Z' || lpad(i::text, 5, '0'), 'external', $1, (ARRAY['user', 'staff', 'admin'])[1 + i % 3]::role
+FROM generate_series(1, $2::int) AS i`, inviterID, n); err != nil {
+		t.Fatalf("seed invitees: %v", err)
+	}
 }
 
 func mustApply(t *testing.T, svc *invite.Service, pool *pgxpool.Pool, userID uuid.UUID, code string) {

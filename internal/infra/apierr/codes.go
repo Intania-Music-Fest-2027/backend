@@ -53,7 +53,7 @@ type codeInfo struct {
 var registry = map[Code]codeInfo{
 	CodeActivityInactive:   {Status: http.StatusConflict, Description: "The activity is switched off."},
 	CodeActivityNotFound:   {Status: http.StatusNotFound, Description: "The activity does not exist."},
-	CodeAlreadyInvited:     {Status: http.StatusConflict, Description: "The user already has an inviter."},
+	CodeAlreadyInvited:     {Status: http.StatusConflict, Description: "The user already used an invite code."},
 	CodeAlreadyScanned:     {Status: http.StatusConflict, Description: "The user already got points for this activity."},
 	CodeAlreadySignedUp:    {Status: http.StatusConflict, Description: "This Google account or student id has already signed up."},
 	CodeBadRequest:         {Status: http.StatusBadRequest, Description: "The request is malformed."},

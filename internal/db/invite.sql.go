@@ -95,6 +95,20 @@ func (q *Queries) GetInviterByCode(ctx context.Context, inviteCode string) (GetI
 	return i, err
 }
 
+const hasInviteePoints = `-- name: HasInviteePoints :one
+SELECT EXISTS (
+    SELECT 1 FROM point_transactions
+    WHERE user_id = $1 AND source = 'invitee'
+)
+`
+
+func (q *Queries) HasInviteePoints(ctx context.Context, userID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, hasInviteePoints, userID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const inviteCodeExists = `-- name: InviteCodeExists :one
 SELECT EXISTS (SELECT 1 FROM users WHERE invite_code = $1)
 `

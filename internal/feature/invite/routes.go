@@ -3,6 +3,7 @@ package invite
 import (
 	"context"
 	"net/http"
+	"slices"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -25,10 +26,23 @@ type summaryOutput struct {
 	Body struct {
 		InviteCode      string  `json:"inviteCode" example:"38KHWR" doc:"The signed-in user's own invite code"`
 		InviteLink      string  `json:"inviteLink" doc:"Sign-up link with the invite code, for sharing"`
-		InvitedCount    int64   `json:"invitedCount" doc:"How many users signed up with this user's code"`
+		InvitedCount    int64   `json:"invitedCount" doc:"How many users used this user's code"`
 		InvitePoints    int64   `json:"invitePoints" doc:"Points this user earned from friends who used the code. Does not include the bonus for using someone else's code"`
-		Invited         bool    `json:"invited" doc:"True when this user signed up with someone else's code"`
+		Invited         bool    `json:"invited" doc:"True when this user used someone else's code and that user's account still exists"`
 		InviterNickname *string `json:"inviterNickname,omitempty" doc:"Nickname of the user who invited this user. Missing when not invited or the inviter has no nickname"`
+	}
+}
+
+type applyInput struct {
+	Body struct {
+		Code string `json:"code" maxLength:"20" example:"38KHWR" doc:"Another user's invite code. Trimmed and upper-cased, then 6 letters or digits"`
+	}
+}
+
+type applyOutput struct {
+	Body struct {
+		Points          int32   `json:"points" example:"2" doc:"Points the signed-in user earned. Can be 0"`
+		InviterNickname *string `json:"inviterNickname,omitempty" doc:"Nickname of the code owner. Missing when the owner has no nickname"`
 	}
 }
 
@@ -55,7 +69,7 @@ type inviterRow struct {
 	Faculty      *string `json:"faculty,omitempty" doc:"2-digit faculty code. Missing for non-students"`
 	EngGroup     *string `json:"engGroup,omitempty" doc:"Engineering group. Only for eng_student"`
 	UserType     string  `json:"userType" enum:"eng_student,chula_student,chula_staff,chula_alumni,other"`
-	InvitedCount int64   `json:"invitedCount" doc:"Users who signed up with this user's code"`
+	InvitedCount int64   `json:"invitedCount" doc:"Users who used this user's code"`
 	InvitePoints int64   `json:"invitePoints" doc:"Points this user earned from inviting. Kept when an invitee is deleted"`
 }
 
@@ -99,6 +113,35 @@ func Register(public, user, admin huma.API, svc *Service) {
 		out.Body.InvitePoints = sum.InvitePoints
 		out.Body.Invited = sum.Invited
 		out.Body.InviterNickname = sum.InviterNickname
+		return out, nil
+	})
+	huma.Register(user, apierr.WithErrors(huma.Operation{
+		OperationID: "invite-apply",
+		Method:      http.MethodPost,
+		Path:        "/me/invite",
+		Summary:     "Enter an invite code after sign-up",
+		Description: "For a signed-in user who has not used an invite code yet. Both sides get invite points. Open in every registration phase.",
+		Tags:        []string{"invite"},
+	}, slices.Concat(
+		[]apierr.Doc{
+			apierr.NewDoc(apierr.CodeInviteNotFound, NotFoundDetail),
+			apierr.NewDoc(apierr.CodeSelfInvite, selfInviteDetail),
+			apierr.NewDoc(apierr.CodeAlreadyInvited, alreadyInvitedDetail),
+			apierr.NewDoc(apierr.CodeInviteLimitReached, LimitReachedDetail),
+		},
+		apierr.BodyDocs(huma.ErrorDetail{Message: "expected length <= 20", Location: "body.code", Value: "ABCDEFGHIJKLMNOPQRSTU"}),
+	)...), func(ctx context.Context, in *applyInput) (*applyOutput, error) {
+		userID, err := auth.UserID(ctx)
+		if err != nil {
+			return nil, err
+		}
+		res, err := svc.Redeem(ctx, userID, in.Body.Code)
+		if err != nil {
+			return nil, err
+		}
+		out := &applyOutput{}
+		out.Body.Points = res.InviteePoints
+		out.Body.InviterNickname = res.InviterNickname
 		return out, nil
 	})
 	huma.Register(admin, apierr.WithErrors(huma.Operation{
