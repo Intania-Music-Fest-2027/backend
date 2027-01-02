@@ -10,67 +10,71 @@ import (
 )
 
 const getSiteSettings = `-- name: GetSiteSettings :one
-SELECT id, round_eng_open, round_chula_open, round_external_open, group_rank_page_open, reward_page_open, map_page_open, eng_inviter_points, eng_invitee_points, other_inviter_points, other_invitee_points, redeem_open, reward_eng_visible, reward_general_visible, redemption_eng_open, redemption_general_open, food_ticket_open, event_entry_open, scan_open, registration_target, updated_at FROM site_settings WHERE id = 1
+SELECT round_eng_open, round_chula_open, round_external_open, group_rank_page_open, reward_page_open, eng_inviter_points, eng_invitee_points, other_inviter_points, other_invitee_points, scan_open FROM site_settings WHERE id = 1
 `
 
-func (q *Queries) GetSiteSettings(ctx context.Context) (SiteSetting, error) {
+type GetSiteSettingsRow struct {
+	RoundEngOpen       bool
+	RoundChulaOpen     bool
+	RoundExternalOpen  bool
+	GroupRankPageOpen  bool
+	RewardPageOpen     bool
+	EngInviterPoints   int32
+	EngInviteePoints   int32
+	OtherInviterPoints int32
+	OtherInviteePoints int32
+	ScanOpen           bool
+}
+
+func (q *Queries) GetSiteSettings(ctx context.Context) (GetSiteSettingsRow, error) {
 	row := q.db.QueryRow(ctx, getSiteSettings)
-	var i SiteSetting
+	var i GetSiteSettingsRow
 	err := row.Scan(
-		&i.ID,
 		&i.RoundEngOpen,
 		&i.RoundChulaOpen,
 		&i.RoundExternalOpen,
 		&i.GroupRankPageOpen,
 		&i.RewardPageOpen,
-		&i.MapPageOpen,
 		&i.EngInviterPoints,
 		&i.EngInviteePoints,
 		&i.OtherInviterPoints,
 		&i.OtherInviteePoints,
-		&i.RedeemOpen,
-		&i.RewardEngVisible,
-		&i.RewardGeneralVisible,
-		&i.RedemptionEngOpen,
-		&i.RedemptionGeneralOpen,
-		&i.FoodTicketOpen,
-		&i.EventEntryOpen,
 		&i.ScanOpen,
-		&i.RegistrationTarget,
-		&i.UpdatedAt,
 	)
 	return i, err
 }
 
 const lockSiteSettings = `-- name: LockSiteSettings :one
-SELECT id, round_eng_open, round_chula_open, round_external_open, group_rank_page_open, reward_page_open, map_page_open, eng_inviter_points, eng_invitee_points, other_inviter_points, other_invitee_points, redeem_open, reward_eng_visible, reward_general_visible, redemption_eng_open, redemption_general_open, food_ticket_open, event_entry_open, scan_open, registration_target, updated_at FROM site_settings WHERE id = 1 FOR UPDATE
+SELECT round_eng_open, round_chula_open, round_external_open, group_rank_page_open, reward_page_open, eng_inviter_points, eng_invitee_points, other_inviter_points, other_invitee_points, scan_open FROM site_settings WHERE id = 1 FOR UPDATE
 `
 
-func (q *Queries) LockSiteSettings(ctx context.Context) (SiteSetting, error) {
+type LockSiteSettingsRow struct {
+	RoundEngOpen       bool
+	RoundChulaOpen     bool
+	RoundExternalOpen  bool
+	GroupRankPageOpen  bool
+	RewardPageOpen     bool
+	EngInviterPoints   int32
+	EngInviteePoints   int32
+	OtherInviterPoints int32
+	OtherInviteePoints int32
+	ScanOpen           bool
+}
+
+func (q *Queries) LockSiteSettings(ctx context.Context) (LockSiteSettingsRow, error) {
 	row := q.db.QueryRow(ctx, lockSiteSettings)
-	var i SiteSetting
+	var i LockSiteSettingsRow
 	err := row.Scan(
-		&i.ID,
 		&i.RoundEngOpen,
 		&i.RoundChulaOpen,
 		&i.RoundExternalOpen,
 		&i.GroupRankPageOpen,
 		&i.RewardPageOpen,
-		&i.MapPageOpen,
 		&i.EngInviterPoints,
 		&i.EngInviteePoints,
 		&i.OtherInviterPoints,
 		&i.OtherInviteePoints,
-		&i.RedeemOpen,
-		&i.RewardEngVisible,
-		&i.RewardGeneralVisible,
-		&i.RedemptionEngOpen,
-		&i.RedemptionGeneralOpen,
-		&i.FoodTicketOpen,
-		&i.EventEntryOpen,
 		&i.ScanOpen,
-		&i.RegistrationTarget,
-		&i.UpdatedAt,
 	)
 	return i, err
 }
@@ -87,7 +91,7 @@ UPDATE site_settings SET
     other_inviter_points = COALESCE($8, other_inviter_points),
     other_invitee_points = COALESCE($9, other_invitee_points)
 WHERE id = 1
-RETURNING id, round_eng_open, round_chula_open, round_external_open, group_rank_page_open, reward_page_open, map_page_open, eng_inviter_points, eng_invitee_points, other_inviter_points, other_invitee_points, redeem_open, reward_eng_visible, reward_general_visible, redemption_eng_open, redemption_general_open, food_ticket_open, event_entry_open, scan_open, registration_target, updated_at
+RETURNING round_eng_open, round_chula_open, round_external_open, group_rank_page_open, reward_page_open, eng_inviter_points, eng_invitee_points, other_inviter_points, other_invitee_points, scan_open
 `
 
 type UpdateSiteSettingsParams struct {
@@ -102,7 +106,20 @@ type UpdateSiteSettingsParams struct {
 	OtherInviteePoints *int32
 }
 
-func (q *Queries) UpdateSiteSettings(ctx context.Context, arg UpdateSiteSettingsParams) (SiteSetting, error) {
+type UpdateSiteSettingsRow struct {
+	RoundEngOpen       bool
+	RoundChulaOpen     bool
+	RoundExternalOpen  bool
+	GroupRankPageOpen  bool
+	RewardPageOpen     bool
+	EngInviterPoints   int32
+	EngInviteePoints   int32
+	OtherInviterPoints int32
+	OtherInviteePoints int32
+	ScanOpen           bool
+}
+
+func (q *Queries) UpdateSiteSettings(ctx context.Context, arg UpdateSiteSettingsParams) (UpdateSiteSettingsRow, error) {
 	row := q.db.QueryRow(ctx, updateSiteSettings,
 		arg.RoundEngOpen,
 		arg.RoundChulaOpen,
@@ -114,29 +131,18 @@ func (q *Queries) UpdateSiteSettings(ctx context.Context, arg UpdateSiteSettings
 		arg.OtherInviterPoints,
 		arg.OtherInviteePoints,
 	)
-	var i SiteSetting
+	var i UpdateSiteSettingsRow
 	err := row.Scan(
-		&i.ID,
 		&i.RoundEngOpen,
 		&i.RoundChulaOpen,
 		&i.RoundExternalOpen,
 		&i.GroupRankPageOpen,
 		&i.RewardPageOpen,
-		&i.MapPageOpen,
 		&i.EngInviterPoints,
 		&i.EngInviteePoints,
 		&i.OtherInviterPoints,
 		&i.OtherInviteePoints,
-		&i.RedeemOpen,
-		&i.RewardEngVisible,
-		&i.RewardGeneralVisible,
-		&i.RedemptionEngOpen,
-		&i.RedemptionGeneralOpen,
-		&i.FoodTicketOpen,
-		&i.EventEntryOpen,
 		&i.ScanOpen,
-		&i.RegistrationTarget,
-		&i.UpdatedAt,
 	)
 	return i, err
 }
