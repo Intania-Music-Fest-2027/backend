@@ -18,7 +18,7 @@ type previewInput struct {
 type previewOutput struct {
 	Body struct {
 		Valid           bool    `json:"valid" doc:"True when the code belongs to a user"`
-		InviterNickname *string `json:"inviterNickname,omitempty" doc:"Nickname of the code owner. Missing when the code is not valid or the owner has no nickname"`
+		InviterNickname *string `json:"inviterNickname,omitempty" doc:"Nickname of the inviter. Missing when the code is not valid or the inviter has no nickname"`
 	}
 }
 
@@ -42,7 +42,7 @@ type applyInput struct {
 type applyOutput struct {
 	Body struct {
 		Points          int32   `json:"points" example:"2" doc:"Points the signed-in user earned. Can be 0"`
-		InviterNickname *string `json:"inviterNickname,omitempty" doc:"Nickname of the code owner. Missing when the owner has no nickname"`
+		InviterNickname *string `json:"inviterNickname,omitempty" doc:"Nickname of the inviter. Missing when the inviter has no nickname"`
 	}
 }
 

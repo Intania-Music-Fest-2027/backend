@@ -334,14 +334,14 @@ func get(t *testing.T, s *apptest.Server, path string) (int, []byte) {
 	return resp.StatusCode, body
 }
 
-func applyCode(t *testing.T, s *apptest.Server, code string) *apptest.Response {
-	t.Helper()
-	return s.Do(t, http.MethodPost, "/v1/me/invite", map[string]any{"code": code})
-}
-
 func deleteUser(t *testing.T, s *apptest.Server, id uuid.UUID) {
 	t.Helper()
 	if _, err := s.Pool.Exec(context.Background(), "DELETE FROM users WHERE id = $1", id); err != nil {
 		t.Fatalf("delete user: %v", err)
 	}
+}
+
+func applyCode(t *testing.T, s *apptest.Server, code string) *apptest.Response {
+	t.Helper()
+	return s.Do(t, http.MethodPost, "/v1/me/invite", map[string]any{"code": code})
 }
