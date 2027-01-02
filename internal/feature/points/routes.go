@@ -14,18 +14,18 @@ import (
 type summaryOutput struct {
 	Body struct {
 		Total        int64 `json:"total" example:"12" doc:"Points the user has now: the sum of every point transaction, including admin changes and points spent on rewards. Not always the sum of the fields below"`
-		Invite       int64 `json:"invite" example:"8" doc:"Points from friends who signed up with the user's invite code"`
-		Invitee      int64 `json:"invitee" example:"1" doc:"Bonus from entering a friend's invite code at sign-up"`
-		Redeem       int64 `json:"redeem" example:"0" doc:"Points from redeem codes"`
+		Invite       int64 `json:"invite" example:"8" doc:"Points from friends who used the user's invite code"`
+		Invitee      int64 `json:"invitee" example:"1" doc:"Bonus from entering a friend's invite code"`
+		Redeem       int64 `json:"redeem" example:"0" doc:"Points from admin codes"`
 		Activity     int64 `json:"activity" example:"3" doc:"Points from activity scans"`
-		InvitedCount int64 `json:"invitedCount" example:"4" doc:"How many users signed up with the user's invite code"`
+		InvitedCount int64 `json:"invitedCount" example:"4" doc:"How many users used the user's invite code"`
 	}
 }
 
 type transactionOut struct {
 	ID        uuid.UUID `json:"id" doc:"Point transaction id"`
 	Amount    int32     `json:"amount" example:"2" doc:"Points added (positive) or taken away (negative)"`
-	Source    string    `json:"source" enum:"inviter,invitee,redeem,scan,redemption,admin" example:"inviter" doc:"Where the points came from: inviter (a friend used your invite code), invitee (you used a friend's code at sign-up), redeem (a redeem code), scan (an activity scan), redemption (spent on a reward), admin (changed by an admin)"`
+	Source    string    `json:"source" enum:"inviter,invitee,redeem,scan,redemption,admin" example:"inviter" doc:"Where the points came from: inviter (a friend used your invite code), invitee (you used a friend's code), redeem (an admin code), scan (an activity scan), redemption (spent on a reward), admin (changed by an admin)"`
 	Reason    *string   `json:"reason" required:"true" nullable:"true" doc:"Note on the change: the activity name for scan, the admin's note for admin (shown to the user as the admin wrote it), null for inviter and invitee"`
 	CreatedAt time.Time `json:"createdAt" doc:"When the points changed"`
 }

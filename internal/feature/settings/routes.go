@@ -20,14 +20,14 @@ type settingsBody struct {
 	RegistrationPhase Phase        `json:"registrationPhase" enum:"closed,eng,chula,all" doc:"Who can sign up: closed (nobody), eng (Engineering students), chula (adds all Chula students), all (adds staff, alumni and outside accounts). Each phase includes the ones before it"`
 	GroupRankPageOpen bool         `json:"groupRankPageOpen" doc:"Group rank page switch. The page is open only when this is true and registrationPhase is not closed"`
 	RewardPageOpen    bool         `json:"rewardPageOpen" doc:"Reward page is open"`
-	InvitePoints      invitePoints `json:"invitePoints" doc:"Points each side gets when a new user signs up with an invite code. A change applies only to invites made after it"`
+	InvitePoints      invitePoints `json:"invitePoints" doc:"Points each side gets when a user enters an invite code, at sign-up or later. A change applies only to invites made after it"`
 }
 
 type invitePoints struct {
 	EngInviter   int32 `json:"engInviter" doc:"Points to the inviter when the inviter is an Engineering student"`
-	EngInvitee   int32 `json:"engInvitee" doc:"Points to the new user when the inviter is an Engineering student"`
+	EngInvitee   int32 `json:"engInvitee" doc:"Points to the user who enters the code when the inviter is an Engineering student"`
 	OtherInviter int32 `json:"otherInviter" doc:"Points to the inviter when the inviter is anyone else"`
-	OtherInvitee int32 `json:"otherInvitee" doc:"Points to the new user when the inviter is anyone else"`
+	OtherInvitee int32 `json:"otherInvitee" doc:"Points to the user who enters the code when the inviter is anyone else"`
 }
 
 type invitePointsPatch struct {

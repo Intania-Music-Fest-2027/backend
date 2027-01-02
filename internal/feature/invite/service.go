@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -23,6 +24,10 @@ const MaxInvitees = 100
 const NotFoundDetail = "The invite code does not exist."
 
 const LimitReachedDetail = "The invite code has reached its use limit."
+
+const selfInviteDetail = "You cannot use your own invite code."
+
+const alreadyInvitedDetail = "This account already used an invite code."
 
 type Service struct {
 	pool        *pgxpool.Pool
@@ -74,6 +79,24 @@ type Inviter struct {
 	InvitePoints int64
 }
 
+func (s *Service) ApplyLate(ctx context.Context, userID uuid.UUID, rawCode string) (Result, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Result{}, fmt.Errorf("begin: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	res, err := s.Apply(ctx, db.New(tx), userID, rawCode)
+	if err != nil {
+		return Result{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Result{}, fmt.Errorf("commit: %w", err)
+	}
+	slog.InfoContext(ctx, "invite_applied", "user_id", userID, "inviter_id", res.InviterID)
+	return res, nil
+}
+
 func (s *Service) Apply(ctx context.Context, q *db.Queries, inviteeID uuid.UUID, rawCode string) (Result, error) {
 	code, err := ParseCode(rawCode)
 	if err != nil {
@@ -82,12 +105,19 @@ func (s *Service) Apply(ctx context.Context, q *db.Queries, inviteeID uuid.UUID,
 
 	invitedBy, err := q.LockUserForInvite(ctx, inviteeID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return Result{}, apierr.New(apierr.CodeNotRegistered, "The user has not signed up.")
+		return Result{}, apierr.New(apierr.CodeUnauthorized, auth.AccountGoneDetail)
 	}
 	if err != nil {
 		return Result{}, fmt.Errorf("lock user for invite: %w", err)
 	}
 	if invitedBy != nil {
+		return Result{}, errAlreadyInvited()
+	}
+	used, err := q.HasInviteePoints(ctx, inviteeID)
+	if err != nil {
+		return Result{}, fmt.Errorf("has invitee points: %w", err)
+	}
+	if used {
 		return Result{}, errAlreadyInvited()
 	}
 
@@ -102,7 +132,7 @@ func (s *Service) Apply(ctx context.Context, q *db.Queries, inviteeID uuid.UUID,
 		return Result{}, fmt.Errorf("get inviter by code: %w", err)
 	}
 	if inviter.ID == inviteeID {
-		return Result{}, apierr.New(apierr.CodeSelfInvite, "You cannot use your own invite code.")
+		return Result{}, apierr.New(apierr.CodeSelfInvite, selfInviteDetail)
 	}
 	invited, err := q.CountInvitees(ctx, &inviter.ID)
 	if err != nil {
@@ -249,7 +279,7 @@ func award(ctx context.Context, q *db.Queries, userID uuid.UUID, amount int32, s
 }
 
 func errAlreadyInvited() error {
-	return apierr.New(apierr.CodeAlreadyInvited, "This account already used an invite code.")
+	return apierr.New(apierr.CodeAlreadyInvited, alreadyInvitedDetail)
 }
 
 func newCode() (string, error) {

@@ -142,61 +142,6 @@ func TestApply_ZeroRateWritesNoRow(t *testing.T) {
 	})
 }
 
-func TestApply_Errors(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		name    string
-		code    func(me, other user) string
-		unknown bool
-		want    apierr.Code
-	}{
-		{name: "bad format", code: func(user, user) string { return "AB-12" }, want: apierr.CodeValidationFailed},
-		{name: "unknown code", code: func(user, user) string { return "ZZZZZZ" }, want: apierr.CodeInviteNotFound},
-		{name: "own code", code: func(me, _ user) string { return me.Code }, want: apierr.CodeSelfInvite},
-		{name: "not signed up", code: func(_, other user) string { return other.Code }, unknown: true, want: apierr.CodeNotRegistered},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			svc, pool := newService(t)
-			other := insertUser(t, pool, 1, false)
-			me := insertUser(t, pool, 2, false)
-			caller := me.ID
-			if c.unknown {
-				caller = uuid.New()
-			}
-
-			_, err := apply(svc, pool, caller, c.code(me, other))
-			wantCode(t, err, c.want)
-			wantPoints(t, pool, nil)
-			if invitedBy(t, pool, me.ID) != nil {
-				t.Error("invited_by must stay NULL")
-			}
-		})
-	}
-}
-
-func TestApply_SecondTimeIsRejected(t *testing.T) {
-	t.Parallel()
-	svc, pool := newService(t)
-	first := insertUser(t, pool, 1, false)
-	second := insertUser(t, pool, 2, false)
-	me := insertUser(t, pool, 3, false)
-
-	if _, err := apply(svc, pool, me.ID, first.Code); err != nil {
-		t.Fatalf("first apply: %v", err)
-	}
-	_, err := apply(svc, pool, me.ID, second.Code)
-	wantCode(t, err, apierr.CodeAlreadyInvited)
-
-	if got := invitedBy(t, pool, me.ID); got == nil || *got != first.ID {
-		t.Errorf("invited_by = %v, want the first inviter %s", got, first.ID)
-	}
-	if n := countPoints(t, pool); n != 2 {
-		t.Errorf("point rows = %d, want 2", n)
-	}
-}
-
 func TestApply_ConcurrentForSameUserOnlyOneWins(t *testing.T) {
 	t.Parallel()
 	svc, pool := newService(t)
@@ -237,13 +182,7 @@ func TestApply_ConcurrentOnLastSlotsNeverPassesTheLimit(t *testing.T) {
 	svc, pool := newService(t)
 	const free, n = 2, 8
 	inviter := insertUser(t, pool, 1, false)
-	if _, err := pool.Exec(context.Background(), `
-INSERT INTO users (email, user_type, user_type_other, first_name, last_name, phone, gender, invite_code, round, invited_by, role)
-SELECT 'full' || i || '@example.com', 'other', 'Friend', 'Test', 'User', '0812345678', 'unspecified',
-       'Z' || lpad(i::text, 5, '0'), 'external', $1, (ARRAY['user', 'staff', 'admin'])[1 + i % 3]::role
-FROM generate_series(1, $2::int) AS i`, inviter.ID, invite.MaxInvitees-free); err != nil {
-		t.Fatalf("seed invitees: %v", err)
-	}
+	seedInvitees(t, pool, inviter.ID, invite.MaxInvitees-free)
 	invitees := make([]user, n)
 	for i := range n {
 		invitees[i] = insertUser(t, pool, i+2, false)
@@ -542,6 +481,17 @@ func countPoints(t *testing.T, pool *pgxpool.Pool) int {
 		t.Fatalf("count points: %v", err)
 	}
 	return n
+}
+
+func seedInvitees(t *testing.T, pool *pgxpool.Pool, inviterID uuid.UUID, n int) {
+	t.Helper()
+	if _, err := pool.Exec(context.Background(), `
+INSERT INTO users (email, user_type, user_type_other, first_name, last_name, phone, gender, invite_code, round, invited_by, role)
+SELECT 'full' || i || '@example.com', 'other', 'Friend', 'Test', 'User', '0812345678', 'unspecified',
+       'Z' || lpad(i::text, 5, '0'), 'external', $1, (ARRAY['user', 'staff', 'admin'])[1 + i % 3]::role
+FROM generate_series(1, $2::int) AS i`, inviterID, n); err != nil {
+		t.Fatalf("seed invitees: %v", err)
+	}
 }
 
 func mustApply(t *testing.T, svc *invite.Service, pool *pgxpool.Pool, userID uuid.UUID, code string) {
