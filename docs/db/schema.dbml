@@ -33,11 +33,6 @@ Enum point_source {
   admin
 }
 
-Enum reward_category {
-  eng_exclusive
-  general
-}
-
 Enum attendance_kind {
   food_ticket
   event_entry
@@ -146,17 +141,16 @@ Table scans {
 }
 
 Table rewards {
-  id           uuid            [pk, default: `uuidv7()`]
-  name         varchar(150)    [not null]
+  id           uuid         [pk, default: `uuidv7()`]
+  name         varchar(150) [not null]
   description  text
   image_url    text
-  category     reward_category [not null]
-  points       integer         [not null]
+  points       integer      [not null]
   stock        integer
-  sort_order   integer         [not null, default: 0]
-  allow_repeat boolean         [not null, default: false]
-  is_visible   boolean         [not null, default: true]
-  created_at   timestamptz     [not null, default: `now()`]
+  sort_order   integer      [not null, default: 0]
+  allow_repeat boolean      [not null, default: false]
+  is_visible   boolean      [not null, default: true]
+  created_at   timestamptz  [not null, default: `now()`]
 }
 
 Table redemptions {

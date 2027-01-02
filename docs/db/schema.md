@@ -103,7 +103,6 @@ erDiagram
         varchar name
         text description
         text image_url
-        reward_category category
         int points
         int stock
         int sort_order
@@ -180,7 +179,6 @@ erDiagram
 | `registration_round` | `eng` Engineering early-bird round · `chula` Chula round · `external` Gmail / outside round |
 | `role` | `user` attendee · `staff` uses every scan page (food ticket, entry, activities, reward claims) · `admin` all back office, including changing other users' roles (never their own) |
 | `point_source` | `inviter` · `invitee` · `redeem` · `scan` · `redemption` · `admin` (see [point_transactions](#point_transactions)) |
-| `reward_category` | `eng_exclusive` Engineering-only · `general` everyone |
 | `attendance_kind` | `food_ticket` food ticket pickup · `event_entry` event entry |
 | `account_kind` | the Google account, from its email: `student` `@student.chula.ac.th` · `staff` `@chula.ac.th` · `external` anything else |
 | `signup_outcome` | `closed` turned away at login, round not open · `to_form` sent to the sign-up form · `signed_up` submitted the form (see [signup_events](#signup_events)) |
@@ -206,7 +204,7 @@ Everyone who has signed up, including staff and admins. A row is created only wh
 | `eng_group` | text | Engineering group: `A`–`T` without `D`, `I`, `O`, plus `Dog` (18 groups), validated by the backend. Only for `eng_student` |
 | `invite_code` | char(6) UK | This user's own invite code: 6 chars `0-9A-Z`, upper-case, validated by the backend. Generated without look-alike characters (`0 O 1 I L`) |
 | `invited_by` | uuid FK → users | Whose invite code this user entered, on the sign-up form or later with `POST /v1/me/invite`. Only set by these two (or by an admin). **on delete: set null** |
-| `eng_granted` | boolean | Admin manually granted ENG reward access |
+| `eng_granted` | boolean | Reserved. No feature reads it, so it has no effect |
 | `round` | registration_round | Which registration round they came in through |
 | `role` | role | Back-office permission level, default `user` |
 | `created_at` | timestamptz | Signed up at |
@@ -248,11 +246,6 @@ Everyone who has signed up, including staff and admins. A row is created only wh
 - A second sign-up for the same email or student id gets `409 ALREADY_SIGNED_UP`.
 - `invite_code` (the user's own) comes from the invite module's generator. If two sign-ups race to the same free code, the insert is retried with a new code (up to 3 tries, each in a savepoint).
 - The optional `inviterCode` field applies someone else's code in the same transaction (see the invite flow above). Blank (or only spaces) means no inviter. A malformed code gets `422 VALIDATION_FAILED` before the round or account is checked; an unknown code gets `404 INVITE_NOT_FOUND`; a code already used by 100 users gets `409 INVITE_LIMIT_REACHED`. In every case no user is created.
-
-**ENG reward access** isn't a column. A user has it if any of these is true:
-- `user_type = eng_student`
-- their `invited_by` user is an `eng_student`
-- `eng_granted = true`
 
 **Constraints**
 - `email = lower(email)` · `invite_code = upper(invite_code)` · `char_length(invite_code) = 6` · `invited_by <> id` · `year > 0`
@@ -368,7 +361,7 @@ One row each time staff scan an attendee at an activity.
 
 ### rewards
 
-Rewards users can spend points on.
+Rewards users can spend points on. Every user can claim every reward.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -376,12 +369,11 @@ Rewards users can spend points on.
 | `name` | varchar | |
 | `description` | text | Optional |
 | `image_url` | text | |
-| `category` | reward_category | `eng_exclusive` or `general` |
 | `points` | integer | Points it costs |
 | `stock` | integer | Total available. NULL = unlimited. Remaining = `stock − COUNT(redemptions)` |
 | `sort_order` | integer | Display order, lower first |
 | `allow_repeat` | boolean | The same user can claim it again |
-| `is_visible` | boolean | Per-item show/hide; category-wide switches are in `site_settings` |
+| `is_visible` | boolean | Per-item show/hide |
 | `created_at` | timestamptz | |
 
 **Constraints:** `points >= 0` · `stock >= 0`
@@ -444,10 +436,10 @@ A single row (`CHECK (id = 1)`) holding every admin switch and number. The migra
 | `other_inviter_points` | 1 | Points to the inviter otherwise |
 | `other_invitee_points` | 1 | Points to the invitee otherwise. |
 | `redeem_open` | false | Users can type admin codes (after sign-up) |
-| `reward_eng_visible` | false | `eng_exclusive` rewards visible |
-| `reward_general_visible` | false | `general` rewards visible |
-| `redemption_eng_open` | false | `eng_exclusive` rewards can be claimed |
-| `redemption_general_open` | false | `general` rewards can be claimed |
+| `reward_eng_visible` | false | Not used. A later migration drops it |
+| `reward_general_visible` | false | Not used. A later migration drops it |
+| `redemption_eng_open` | false | Not used. A later migration drops it |
+| `redemption_general_open` | false | Not used. A later migration drops it |
 | `food_ticket_open` | false | Staff can scan food-ticket pickup |
 | `event_entry_open` | false | Staff can scan event entry |
 | `scan_open` | false | Staff can scan at activities |
